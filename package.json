@@ -4,9 +4,10 @@
   "private": true,
   "description": "Real-time 6x8 chess clash played at Clash speed.",
   "scripts": {
+    "build": "node scripts/build-web.mjs",
     "dev": "python server.py",
     "icons": "python scripts/generate_icons.py",
-    "cap:sync": "npx cap sync",
+    "cap:sync": "npm run build && npx cap sync",
     "cap:ios": "npx cap open ios",
     "cap:android": "npx cap open android"
   },

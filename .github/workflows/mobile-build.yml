@@ -27,6 +27,7 @@ jobs:
       - name: Install Capacitor & Add Android
         run: |
           npm install
+          npm run build
           npx cap add android
           npx cap sync android
 
@@ -56,17 +57,19 @@ jobs:
       - name: Install Capacitor & Add iOS
         run: |
           npm install
+          npm run build
           npx cap add ios
           npx cap sync ios
 
       - name: Build Unsigned iOS App
         working-directory: ios/App
         run: |
-          xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
 
       - name: Package iOS App Zip
         run: |
-          cd ios/App/build/Release-iphoneos
+          cd ios/App/build/Build/Products/Release-iphoneos
           zip -r "$GITHUB_WORKSPACE/drop-chess-ios-unsigned.zip" App.app
 
       - name: Upload iOS Build Artifact
@@ -78,6 +81,7 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: [android-apk, ios-build]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
