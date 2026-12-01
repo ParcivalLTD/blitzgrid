@@ -1,4 +1,6 @@
-// Lightweight WebSocket 1v1, Matchmaking Queue, Live Spectator & Reconnect client for server.py (/ws).
+// Lightweight WebSocket 1v1, Matchmaking Queue, Live Spectator, Emotes & Reconnect client for server.py (/ws).
+
+import { getWsUrl } from './config.js';
 
 const SESSION_KEY = 'dropchess_session_v1';
 
@@ -16,6 +18,8 @@ export class MultiplayerClient {
     this.rematchOffered = false;
     this.rematchSent = false;
     this.inQueue = false;
+    this.queueWaitSec = 0;
+    this.queueBand = 150;
     this.spectating = false;
     this.onlineCount = 0;
     this.inQueueCount = 0;
@@ -24,11 +28,30 @@ export class MultiplayerClient {
     this.pendingQueue = [];
     this.passiveMode = false;
     this.reconnectTimer = null;
+    this.offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('offline', () => {
+        this.offline = true;
+        if (!this.passiveMode && this.status === 'connecting') {
+          this.status = 'disconnected';
+          this.error = 'You are offline. Reconnect to play online.';
+        }
+        this.notify();
+      });
+      window.addEventListener('online', () => {
+        this.offline = false;
+        if (this.passiveMode && (!this.ws || this.ws.readyState === WebSocket.CLOSED)) {
+          this.ensureConnected(true);
+        } else {
+          this.notify();
+        }
+      });
+    }
   }
 
   getWsUrl() {
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${proto}//${location.host}/ws`;
+    return getWsUrl();
   }
 
   saveSession() {
@@ -76,6 +99,21 @@ export class MultiplayerClient {
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
+
+    this.offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (this.offline) {
+      this.status = 'disconnected';
+      if (passive) {
+        this.notify();
+        return;
+      }
+      this.passiveMode = false;
+      this.pendingQueue = [];
+      this.error = 'You are offline. Reconnect to play online.';
+      this.notify();
+      return;
+    }
+
     if (!passive) {
       this.passiveMode = false;
       this.status = 'connecting';
@@ -93,6 +131,7 @@ export class MultiplayerClient {
     }
 
     this.ws.addEventListener('open', () => {
+      this.offline = false;
       if (this.status === 'connecting' || this.status === 'disconnected') {
         this.status = 'idle';
       }
@@ -120,9 +159,12 @@ export class MultiplayerClient {
 
       this.ws = null;
       this.inQueue = false;
+      this.queueWaitSec = 0;
+      this.queueBand = 150;
+      this.offline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
       if (wasActiveMatch && savedCode && savedToken) {
-        this.reconnectingBanner = 'Reconnecting to match...';
+        this.reconnectingBanner = this.offline ? 'Offline — waiting to reconnect...' : 'Reconnecting to match...';
         this.notify();
         clearTimeout(this.reconnectTimer);
         this.reconnectTimer = setTimeout(() => {
@@ -141,15 +183,18 @@ export class MultiplayerClient {
       this.rematchSent = false;
       this.reconnectingBanner = null;
       if (wasInRoom) {
-        this.error = 'Disconnected from server.';
+        this.error = this.offline ? 'Disconnected (offline).' : 'Disconnected from server.';
         if (this.handlers.onOpponentLeft) this.handlers.onOpponentLeft();
       }
       this.notify();
     });
 
     this.ws.addEventListener('error', () => {
+      this.offline = typeof navigator !== 'undefined' && navigator.onLine === false;
       if (!this.passiveMode) {
-        this.error = 'Server unreachable. Start python server.py.';
+        this.error = this.offline
+          ? 'You are offline. Reconnect to play online.'
+          : 'Server unreachable. Start python server.py.';
         this.notify();
       }
     });
@@ -158,22 +203,35 @@ export class MultiplayerClient {
   send(obj) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(obj));
-    } else {
-      this.pendingQueue.push(obj);
-      this.ensureConnected(false);
+      return;
     }
+    this.offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (this.offline) {
+      this.status = 'disconnected';
+      if (!this.passiveMode) {
+        this.error = 'You are offline. Reconnect to play online.';
+      }
+      this.notify();
+      return;
+    }
+    this.pendingQueue.push(obj);
+    this.ensureConnected(false);
   }
 
-  joinQueue({ mode = 'blitz', elo = 800, name = 'Player', deck = null } = {}) {
+  joinQueue({ mode = 'blitz', elo = 800, name = 'Player', deck = null, playerToken = null } = {}) {
     this.error = null;
     this.spectating = false;
     this.rematchOffered = false;
     this.rematchSent = false;
-    this.send({ type: 'QUEUE_JOIN', mode, elo, name, deck });
+    this.queueWaitSec = 0;
+    this.queueBand = 150;
+    this.send({ type: 'QUEUE_JOIN', mode, elo, name, deck, playerToken });
   }
 
   leaveQueue() {
     this.inQueue = false;
+    this.queueWaitSec = 0;
+    this.queueBand = 150;
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ type: 'QUEUE_LEAVE' }));
     }
@@ -181,16 +239,18 @@ export class MultiplayerClient {
     this.notify();
   }
 
-  createRoom({ mode = 'blitz', elo = 800, name = 'Host', deck = null } = {}) {
+  createRoom({ mode = 'blitz', elo = 800, name = 'Host', deck = null, playerToken = null } = {}) {
     this.error = null;
     this.inQueue = false;
+    this.queueWaitSec = 0;
+    this.queueBand = 150;
     this.spectating = false;
     this.rematchOffered = false;
     this.rematchSent = false;
-    this.send({ type: 'CREATE_ROOM', mode, elo, name, deck });
+    this.send({ type: 'CREATE_ROOM', mode, elo, name, deck, playerToken });
   }
 
-  joinRoom({ code, elo = 800, name = 'Guest', deck = null } = {}) {
+  joinRoom({ code, elo = 800, name = 'Guest', deck = null, playerToken = null } = {}) {
     const clean = String(code || '').trim().toUpperCase();
     if (clean.length < 4) {
       this.error = 'Enter a 4-letter room code.';
@@ -199,10 +259,12 @@ export class MultiplayerClient {
     }
     this.error = null;
     this.inQueue = false;
+    this.queueWaitSec = 0;
+    this.queueBand = 150;
     this.spectating = false;
     this.rematchOffered = false;
     this.rematchSent = false;
-    this.send({ type: 'JOIN_ROOM', code: clean, elo, name, deck });
+    this.send({ type: 'JOIN_ROOM', code: clean, elo, name, deck, playerToken });
   }
 
   watchRoom(code) {
@@ -214,6 +276,8 @@ export class MultiplayerClient {
     }
     this.error = null;
     this.inQueue = false;
+    this.queueWaitSec = 0;
+    this.queueBand = 150;
     this.send({ type: 'WATCH_ROOM', code: clean });
   }
 
@@ -233,6 +297,8 @@ export class MultiplayerClient {
     this.side = null;
     this.opponent = null;
     this.inQueue = false;
+    this.queueWaitSec = 0;
+    this.queueBand = 150;
     this.spectating = false;
     this.spectatorMeta = null;
     this.rematchOffered = false;
@@ -255,6 +321,11 @@ export class MultiplayerClient {
   sendCmd(cmd) {
     if (this.status !== 'connected' || this.spectating) return;
     this.send({ type: 'CMD', cmd });
+  }
+
+  sendEmote(emoteId) {
+    if (this.status !== 'connected' || this.spectating || !emoteId) return;
+    this.send({ type: 'EMOTE', emoteId: String(emoteId) });
   }
 
   requestRematch() {
@@ -282,12 +353,38 @@ export class MultiplayerClient {
         this.inQueue = true;
         this.status = 'queuing';
         this.mode = msg.mode || 'blitz';
+        this.queueWaitSec = Number(msg.waitSec) || 0;
+        this.queueBand = Number(msg.band) || 150;
         this.error = null;
         this.notify();
         break;
 
+      case 'QUEUE_TICK':
+        this.queueWaitSec = Number(msg.waitSec) || 0;
+        this.queueBand = Number(msg.band) || 150;
+        this.notify();
+        break;
+
+      case 'QUEUE_BOT_FALLBACK': {
+        const mode = msg.mode || this.mode;
+        this.inQueue = false;
+        this.queueWaitSec = 0;
+        this.queueBand = 150;
+        if (this.status === 'queuing') this.status = 'idle';
+        this.error = null;
+        this.notify();
+        this.handlers.onQueueBotFallback?.({
+          mode,
+          botId: msg.botId,
+          elo: msg.elo,
+        });
+        break;
+      }
+
       case 'QUEUE_LEFT':
         this.inQueue = false;
+        this.queueWaitSec = 0;
+        this.queueBand = 150;
         if (this.status === 'queuing') this.status = 'idle';
         this.notify();
         break;
@@ -305,6 +402,8 @@ export class MultiplayerClient {
       case 'ROOM_ERROR':
         this.error = msg.message || 'Could not join room.';
         this.inQueue = false;
+        this.queueWaitSec = 0;
+        this.queueBand = 150;
         this.spectating = false;
         this.reconnectingBanner = null;
         this.clearSession();
@@ -322,6 +421,8 @@ export class MultiplayerClient {
         this.opponent = msg.opponent || { name: 'Opponent', elo: 800 };
         this.reconnectToken = msg.token || this.reconnectToken;
         this.inQueue = false;
+        this.queueWaitSec = 0;
+        this.queueBand = 150;
         this.spectating = false;
         this.spectatorMeta = null;
         this.rematchOffered = false;
@@ -347,6 +448,8 @@ export class MultiplayerClient {
         this.mode = msg.mode || 'blitz';
         this.spectating = true;
         this.inQueue = false;
+        this.queueWaitSec = 0;
+        this.queueBand = 150;
         this.spectatorMeta = {
           white: msg.white || { name: 'White', elo: 800 },
           black: msg.black || { name: 'Black', elo: 800 },
@@ -390,6 +493,10 @@ export class MultiplayerClient {
 
       case 'CMD':
         if (this.handlers.onRemoteCmd) this.handlers.onRemoteCmd(msg.cmd);
+        break;
+
+      case 'EMOTE':
+        this.handlers.onEmote?.({ emoteId: msg.emoteId, side: msg.side });
         break;
 
       case 'REMATCH_OFFERED':

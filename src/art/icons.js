@@ -275,4 +275,113 @@ export const Icons = {
        <path d="M7.6 4.8 L4.6 7.5 L7.6 10.2"/>`
     );
   },
+
+  chevronLeft(size = 15) {
+    return S(size, `<path d="M12.5 4.5 L7 10 L12.5 15.5"/>`);
+  },
+
+  chevronRight(size = 15) {
+    return S(size, `<path d="M7.5 4.5 L13 10 L7.5 15.5"/>`);
+  },
+
+  globe(size = 16) {
+    return S(
+      size,
+      `<circle cx="10" cy="10" r="7.2"/>
+       <ellipse cx="10" cy="10" rx="3.2" ry="7.2"/>
+       <path d="M3.2 8 H16.8 M3.2 12 H16.8"/>`
+    );
+  },
+
+  parry(size = 24, color = '#dda938') {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M12 3.2 L18.8 5.6 V11.4 C18.8 15.9 15.8 19.2 12 20.9 C8.2 19.2 5.2 15.9 5.2 11.4 V5.6 Z" fill="${color}" fill-opacity="0.28" stroke="#1c1b19" stroke-width="1.8" stroke-linejoin="round"/>
+      <path d="M12 5.2 L16.9 7 V11.2 C16.9 14.5 14.7 17.1 12 18.5 C9.3 17.1 7.1 14.5 7.1 11.2 V7 Z" fill="${color}" stroke="#1c1b19" stroke-width="1.25" stroke-linejoin="round"/>
+      <path d="M5.4 18.6 L18.4 5.6" stroke="#fff7d1" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M5.4 18.6 L18.4 5.6" stroke="#1c1b19" stroke-width="1.35" stroke-linecap="round"/>
+      <path d="M18.6 2.3 L19.4 4.7 L21.8 5.5 L19.4 6.3 L18.6 8.7 L17.8 6.3 L15.4 5.5 L17.8 4.7 Z" fill="#fff7cc" stroke="#1c1b19" stroke-width="1.15" stroke-linejoin="round"/>
+    </svg>`;
+  },
+
+  cinder(size = 24, color = '#d65536') {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M3.2 17.4 C5.4 12.8 7.5 10.6 9.8 11.8 C9.4 8.2 11.8 5.4 14.6 4.2 C14.1 7.4 15.8 9.2 17.5 9.6 C19.2 7.8 20.8 8.2 21.1 11.2 C21.4 14.8 18.5 18.4 13.8 19.2 C9.4 20 5.4 19.5 3.2 17.4 Z" fill="${color}" stroke="#1c1b19" stroke-width="1.75" stroke-linejoin="round"/>
+      <path d="M7.6 17.2 C9.5 14.4 11.2 12.6 13.4 10.2 C13.7 12.4 15.2 13.2 16.9 13.2 C16.6 15.8 14.2 17.6 11.2 17.9 C9.8 18 8.6 17.8 7.6 17.2 Z" fill="#f5c542" stroke="#1c1b19" stroke-width="1.2" stroke-linejoin="round"/>
+      <path d="M2.6 12.8 L5.2 11.6 M4.4 8.4 L6.9 7.8 M18.8 4.8 L20.6 3.5" stroke="${color}" stroke-width="1.65" stroke-linecap="round"/>
+    </svg>`;
+  },
+
+  shop(size = 16) {
+    return S(
+      size,
+      `<path d="M3.2 8.2 L4.5 3.8 H15.5 L16.8 8.2" fill="currentColor" fill-opacity="0.14"/>
+       <path d="M3.2 8.2 C3.2 9.7 4.4 10.4 5.5 10.4 C6.6 10.4 7.7 9.6 7.7 8.2 C7.7 9.6 8.8 10.4 10 10.4 C11.2 10.4 12.3 9.6 12.3 8.2 C12.3 9.6 13.4 10.4 14.5 10.4 C15.6 10.4 16.8 9.7 16.8 8.2"/>
+       <path d="M4.6 10.5 V16.6 H15.4 V10.5"/>
+       <circle cx="10" cy="13.6" r="1.4" fill="currentColor" fill-opacity="0.28"/>`
+    );
+  },
+
+  coin(size = 14, color = '#dda938') {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <circle cx="10" cy="10" r="7.8" fill="${color}" stroke="#1c1b19" stroke-width="1.7"/>
+      <circle cx="10" cy="10" r="5.5" stroke="#1c1b19" stroke-width="0.95" stroke-opacity="0.45" stroke-dasharray="2.4 1.6"/>
+      <path d="M6.3 12.8 L7.1 8.2 L9 10.1 L10 7.1 L11 10.1 L12.9 8.2 L13.7 12.8 Z" fill="#fff5cc" stroke="#1c1b19" stroke-width="1.15" stroke-linejoin="round"/>
+    </svg>`;
+  },
+
+  settings(size = 16) {
+    return S(
+      size,
+      `<circle cx="10" cy="10" r="2.7"/>
+       <path d="M10 2.8 V4.8 M10 15.2 V17.2 M2.8 10 H4.8 M15.2 10 H17.2 M4.9 4.9 L6.3 6.3 M13.7 13.7 L15.1 15.1 M15.1 4.9 L13.7 6.3 M6.3 13.7 L4.9 15.1"/>
+       <circle cx="10" cy="10" r="5.4" stroke-dasharray="3.2 2.45"/>`
+    );
+  },
+
+  emote(size = 16) {
+    return S(
+      size,
+      `<path d="M3.4 9.5 C3.4 5.9 6.3 3.4 10 3.4 C13.7 3.4 16.6 5.9 16.6 9.5 C16.6 13.1 13.7 15.4 10 15.4 C8.8 15.4 7.7 15.2 6.8 14.7 L3.6 16.4 L4.5 13.1 C3.8 12.1 3.4 10.9 3.4 9.5 Z"/>
+       <circle cx="7.8" cy="8.6" r="0.8" fill="currentColor" stroke="none"/>
+       <circle cx="12.2" cy="8.6" r="0.8" fill="currentColor" stroke="none"/>
+       <path d="M7.3 11.2 Q10 13.2 12.7 11.2"/>`
+    );
+  },
+
+  music(size = 16) {
+    return S(
+      size,
+      `<path d="M7.8 14.6 V5.2 L15.6 3.6 V12.9"/>
+       <path d="M7.8 8.1 L15.6 6.5"/>
+       <ellipse cx="5.9" cy="14.8" rx="2.1" ry="1.6" transform="rotate(-14 5.9 14.8)" fill="currentColor"/>
+       <ellipse cx="13.7" cy="13.1" rx="2.1" ry="1.6" transform="rotate(-14 13.7 13.1)" fill="currentColor"/>`
+    );
+  },
+
+  draft(size = 16) {
+    return S(
+      size,
+      `<rect x="3.4" y="4.8" width="7.4" height="10.8" rx="1.4" transform="rotate(-12 7.1 10.2)"/>
+       <rect x="9.1" y="4.2" width="7.4" height="10.8" rx="1.4" transform="rotate(10 12.8 9.6)" fill="currentColor" fill-opacity="0.14"/>
+       <path d="M12.7 7.6 L13.4 9.4 L11.8 10.1 L12.6 11.6"/>`
+    );
+  },
+
+  chaos(size = 16, color = '#d65536') {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 20 20" fill="none" stroke="${color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M14.8 4.4 C12.4 2.5 8.1 2.4 5.5 4.8 C3.1 7 2.8 10.6 4.6 13.4"/>
+      <path d="M5.2 15.6 C7.6 17.5 11.9 17.6 14.5 15.2 C16.9 13 17.2 9.4 15.4 6.6"/>
+      <path d="M11.3 5.2 L7.6 10.4 H10.5 L8.8 15.1 L12.8 9.6 H9.9 Z" fill="${color}" stroke="#1c1b19" stroke-width="1.25" stroke-linejoin="round"/>
+    </svg>`;
+  },
+
+  lock(size = 13) {
+    return S(
+      size,
+      `<rect x="4.4" y="9" width="11.2" height="8.2" rx="1.8" fill="currentColor" fill-opacity="0.16"/>
+       <path d="M6.8 9 V6.4 C6.8 4.5 8.2 3.2 10 3.2 C11.8 3.2 13.2 4.5 13.2 6.4 V9"/>
+       <circle cx="10" cy="12.7" r="1.1" fill="currentColor" stroke="none"/>
+       <path d="M10 13.4 V15"/>`
+    );
+  },
 };

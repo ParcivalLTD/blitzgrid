@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#262421" />
+  <title>Privacy Policy - Drop-Chess</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <style>
+    :root {
+      --bg-app: #302e2b;
+      --bg-rail: #262421;
+      --bg-surface: #383531;
+      --border-subtle: #3d3a35;
+      --border-strong: #514d46;
+      --text-primary: #eeede8;
+      --text-secondary: #a8a49c;
+      --text-muted: #78746c;
+      --cta-green: #81b64c;
+      --sq-dark: #769656;
+      --gold: #dda938;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background-color: var(--bg-app);
+      color: var(--text-primary);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .topbar {
+      background: var(--bg-rail);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 16px 20px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    .topbar-inner {
+      max-width: 760px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text-primary);
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: 0.01em;
+    }
+
+    .brand svg {
+      width: 28px;
+      height: 28px;
+      flex-shrink: 0;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 13px;
+    }
+
+    .nav-links a {
+      color: var(--text-secondary);
+      text-decoration: none;
+      padding: 6px 10px;
+      border-radius: 5px;
+      border: 1px solid transparent;
+      transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--text-primary);
+      background: var(--bg-surface);
+      border-color: var(--border-subtle);
+    }
+
+    .nav-links a.primary {
+      background: var(--cta-green);
+      color: #191816;
+      font-weight: 700;
+    }
+
+    .nav-links a.primary:hover {
+      background: #90c45b;
+      color: #191816;
+    }
+
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 32px 20px 64px;
+    }
+
+    .header-card {
+      background: var(--bg-rail);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 24px;
+      margin-bottom: 24px;
+    }
+
+    .kicker {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--cta-green);
+      margin-bottom: 8px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 28px;
+      line-height: 1.2;
+      font-weight: 800;
+    }
+
+    .meta {
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: 13px;
+    }
+
+    .summary-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .pill-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      padding: 14px 16px;
+    }
+
+    .pill-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--gold);
+      margin-bottom: 4px;
+    }
+
+    .pill-desc {
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin: 0;
+    }
+
+    section {
+      background: var(--bg-rail);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 22px 24px;
+      margin-bottom: 16px;
+    }
+
+    h2 {
+      margin: 0 0 10px;
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    p {
+      margin: 0 0 12px;
+      color: var(--text-secondary);
+      font-size: 14px;
+    }
+
+    p:last-child {
+      margin-bottom: 0;
+    }
+
+    ul {
+      margin: 0 0 12px;
+      padding-left: 20px;
+      color: var(--text-secondary);
+      font-size: 14px;
+    }
+
+    li {
+      margin-bottom: 6px;
+    }
+
+    code {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-size: 12px;
+      color: var(--text-primary);
+    }
+
+    a {
+      color: var(--cta-green);
+    }
+
+    footer {
+      max-width: 760px;
+      margin: 24px auto 0;
+      padding-top: 16px;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="./">
+        <svg viewBox="0 0 512 512" fill="none" aria-hidden="true">
+          <rect width="512" height="512" rx="96" fill="#262421"/>
+          <rect x="44" y="44" width="424" height="424" rx="52" fill="#EEEED2" stroke="#181715" stroke-width="24"/>
+          <path d="M256 56 H416 C440 56 456 72 456 96 V256 H256 Z" fill="#769656"/>
+          <path d="M56 256 H256 V456 H96 C72 456 56 440 56 416 Z" fill="#769656"/>
+          <path d="M256 56 V456 M56 256 H456" stroke="#1d1c1a" stroke-width="14"/>
+          <path d="M294 110 L176 268 H266 L224 402 L346 238 H258 Z" fill="#F7F3E7" stroke="#181715" stroke-width="22" stroke-linejoin="round"/>
+        </svg>
+        <span>Drop-Chess</span>
+      </a>
+      <nav class="nav-links" aria-label="Legal navigation">
+        <a href="./terms.html">Terms of Service</a>
+        <a class="primary" href="./">Play Drop-Chess</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="header-card">
+      <div class="kicker">Legal &amp; Store Compliance</div>
+      <h1>Privacy Policy</h1>
+      <p class="meta">Effective Date: December 1, 2026 &middot; Applies to Drop-Chess Web PWA, iOS, and Android apps.</p>
+    </div>
+
+    <div class="summary-strip">
+      <div class="pill-card">
+        <div class="pill-title">Zero Ad-Tracking</div>
+        <p class="pill-desc">No third-party ad networks, no cross-app tracking, and no sale of player data.</p>
+      </div>
+      <div class="pill-card">
+        <div class="pill-title">Pseudonymous Guest ID</div>
+        <p class="pill-desc">Play with a random guest token. No email address, phone number, or real name required.</p>
+      </div>
+      <div class="pill-card">
+        <div class="pill-title">Instant Data Deletion</div>
+        <p class="pill-desc">Erase your local save, cloud profile, and leaderboard rows anytime in Settings.</p>
+      </div>
+    </div>
+
+    <section>
+      <h2>1. Information We Collect</h2>
+      <p>Drop-Chess is built on data minimization. We only store the small set of gameplay data required to save your progress, verify leaderboard entries, and run live 1v1 matches:</p>
+      <ul>
+        <li><strong>Guest Authentication Token:</strong> When you connect to Drop-Chess online services, the server issues a random pseudonymous token (32-character hex ID). It does not contain your name, email, or device identifier.</li>
+        <li><strong>Leaderboard Handle &amp; Match Statistics:</strong> Your chosen display handle (up to 16 characters, filtered for profanity), ELO rating, total wins and games played, and fastest Daily Puzzle clear times.</li>
+        <li><strong>Local &amp; Optional Cloud Save:</strong> Your deck loadout, board theme, bot unlocks, puzzle completions, and audio/haptic preferences are stored locally on your device in <code>localStorage</code> and may be synced to the Drop-Chess server under your guest token (capped at 32 KB).</li>
+        <li><strong>Abuse Reports &amp; Operational Rate Limiting:</strong> If you report an offensive handle, we log the reported handle, optional reason, and timestamp. Server memory temporarily holds short-lived IP rate-limit counters (1 to 5 minutes) to prevent spam and abuse; IPs are not stored in the player database.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>2. Zero Ad-Tracking and Third-Party SDKs</h2>
+      <p>Drop-Chess contains <strong>zero advertising SDKs</strong>, <strong>zero third-party analytics trackers</strong>, and <strong>zero cross-app tracking identifiers</strong> (such as IDFA or Advertising ID). We never sell, rent, or trade user data to brokers or marketers.</p>
+      <p>On native iOS and Android builds, optional device permissions (such as daily puzzle local notifications) are requested only when you explicitly turn them on in Settings and remain entirely on-device.</p>
+    </section>
+
+    <section>
+      <h2>3. Public Leaderboard Visibility</h2>
+      <p>If you submit Daily Puzzle clear times or ranked ELO results, your chosen handle and game statistics may appear on the public Drop-Chess leaderboard. Please choose a pseudonymous handle and avoid entering personal information (such as your real full name or email address) into your display handle.</p>
+    </section>
+
+    <section>
+      <h2>4. How to Delete Your Data (In-App Account Deletion)</h2>
+      <p>You can permanently delete all data associated with your Drop-Chess guest account at any time:</p>
+      <ul>
+        <li>Open <strong>Settings</strong> inside Drop-Chess and select <strong>Delete My Data</strong>.</li>
+        <li>This sends an authenticated deletion request to <code>POST /api/account/delete</code>, immediately removing your guest player record, cloud profile JSON, global ELO leaderboard entry, and Daily Challenge scores from the server database, and clears your local browser/app storage.</li>
+        <li>Deleting your local browser or app data without using <strong>Delete My Data</strong> clears local saves immediately; using the in-app button ensures server-side leaderboard and cloud save records are erased immediately as well.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>5. Security and Data Retention</h2>
+      <p>Network traffic to production servers uses HTTPS and WSS encryption. Handle ownership is bound to your guest token so other players cannot overwrite your leaderboard entries. Server records are retained until you trigger in-app deletion or until inactive database cleanup occurs.</p>
+    </section>
+
+    <section>
+      <h2>6. Children's Privacy</h2>
+      <p>Drop-Chess does not knowingly collect personally identifiable information from children under 13 (or the applicable age of digital consent in your jurisdiction). Because Drop-Chess uses only anonymous guest tokens, no chat messages, and filtered short handles, no personal contact details are collected. Parents or guardians who believe a child entered personal info in a public handle may use <strong>Delete My Data</strong> on the device or contact us to have the handle removed.</p>
+    </section>
+
+    <section>
+      <h2>7. Changes and Contact</h2>
+      <p>We may update this Privacy Policy as Drop-Chess evolves. Material changes will update the Effective Date above. For privacy or data removal inquiries, contact the Drop-Chess maintainers at <code>privacy@dropchess.app</code>.</p>
+    </section>
+
+    <footer>
+      <span>Drop-Chess &middot; Grounded 6x8 Real-Time Chess</span>
+      <span><a href="./terms.html">Terms of Service</a> &middot; <a href="./">Return to Game</a></span>
+    </footer>
+  </main>
+</body>
+</html>

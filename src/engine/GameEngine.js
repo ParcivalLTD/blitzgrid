@@ -3,6 +3,8 @@ import {
   BASE_DECK,
   CARD_DEFS,
   CHECK_CHIP_DAMAGE,
+  CINDER_KING_DAMAGE,
+  CINDER_TELEGRAPH_SEC,
   COLS,
   COOLDOWN_GILDED,
   COOLDOWN_KING,
@@ -26,6 +28,8 @@ import {
   MAX_ELIXIR,
   OVERTIME_MODE_DURATION_SEC,
   OVERTIME_REMAINING_SEC,
+  PARRY_DURATION,
+  PARRY_REFUND,
   PIECE_ELIXIR_VALUE,
   PIECE_KING_STRIKE,
   PROMOTE_CHANNEL,
@@ -43,6 +47,7 @@ import {
   SWAP_DURATION,
 } from './constants.js';
 import {
+  clampCinderOrigin,
   computeEvalNormalized,
   doesPieceAttackSquare,
   findAllChecks,
@@ -59,6 +64,8 @@ import {
   toAlgebraic,
 } from './chessRules.js';
 import { getPuzzleById } from './puzzles.js';
+import { getChaosById, getWeeklyChaos } from './chaos.js';
+import { checkTutorialStepAdvance, getTutorialSetup } from './tutorial.js';
 
 function makeEmptyStats() {
   return {
@@ -69,6 +76,8 @@ function makeEmptyStats() {
     damageDealt: 0,
     queensPromoted: 0,
     captures: 0,
+    runesClaimed: 0,
+    parries: 0,
   };
 }
 
@@ -131,6 +140,10 @@ export class GameEngine {
     this.phase = 'idle';
     this.mode = 'blitz';
     this.puzzleId = null;
+    this.chaosId = null;
+    this.chaosMod = null;
+    this.tutorialActive = false;
+    this.tutorialStep = 0;
     this.isMultiplayer = false;
     this.isRemoteGuest = false;
 
@@ -153,6 +166,7 @@ export class GameEngine {
     this.pieces = [];
     this.freezeZones = [];
     this.barricades = [];
+    this.cinderStrikes = []; // { id, owner, col, row, remaining, duration }
     this.elixirRune = null; // { square: { col, row }, spawnedAt: number }
     this.nextRuneTime = ELIXIR_RUNE_FIRST_SEC;
 
@@ -216,29 +230,70 @@ export class GameEngine {
     return this.paused;
   }
 
-  startMatch({ botId, mode = 'blitz', puzzleId = null, isMultiplayer = false, isRemoteGuest = false, blackDeck = null } = {}) {
+  startMatch({
+    botId,
+    mode = 'blitz',
+    puzzleId = null,
+    chaosId = null,
+    customWhiteDeck = null,
+    isMultiplayer = false,
+    isRemoteGuest = false,
+    blackDeck = null,
+  } = {}) {
     if (botId) this.botId = botId;
     this.mode = mode;
     this.puzzleId = mode === 'puzzle' ? (puzzleId || 'puz_fork') : null;
     this.isMultiplayer = isMultiplayer;
     this.isRemoteGuest = isRemoteGuest;
+    if (customWhiteDeck) {
+      this.whiteDeck = validateDeck(customWhiteDeck);
+    }
     this.blackDeck = blackDeck ? validateDeck(blackDeck) : [...BASE_DECK];
     this.paused = false;
+    this.tutorialActive = false;
+    this.tutorialStep = 0;
+
+    if (mode === 'chaos') {
+      const mod = getChaosById(chaosId) || getWeeklyChaos();
+      this.chaosMod = mod;
+      this.chaosId = mod.id;
+    } else {
+      this.chaosMod = null;
+      this.chaosId = null;
+    }
 
     if (mode === 'puzzle') {
       this.setupPuzzle(this.puzzleId);
       return;
     }
 
-    const startPhase = mode === 'overtime' ? 'overtime' : 'active';
+    if (mode === 'tutorial') {
+      this.setupTutorial();
+      return;
+    }
+
+    const isInstantOT = mode === 'overtime' || Boolean(this.chaosMod && this.chaosMod.instantOvertime);
+    const startPhase = isInstantOT ? 'overtime' : 'active';
     this.setupBoard(startPhase);
     this.startGrace = START_GRACE_SEC;
-    this.nextRuneTime = mode === 'overtime' ? 12 : ELIXIR_RUNE_FIRST_SEC;
+    this.nextRuneTime =
+      this.chaosMod && this.chaosMod.runeInterval
+        ? Math.max(3, this.chaosMod.runeInterval - RUNE_TELEGRAPH_SEC)
+        : mode === 'overtime'
+          ? 12
+          : ELIXIR_RUNE_FIRST_SEC;
 
     if (mode === 'overtime') {
       this.timeRemaining = OVERTIME_MODE_DURATION_SEC;
       this.showBanner('INSTANT OVERTIME — 2x ELIXIR');
       this.emit({ type: 'OVERTIME' });
+    } else if (mode === 'chaos' && this.chaosMod) {
+      this.showBanner(`CHAOS: ${this.chaosMod.name.toUpperCase()}`);
+      if (this.chaosMod.instantOvertime) {
+        this.emit({ type: 'OVERTIME' });
+      }
+    } else if (mode === 'draft') {
+      this.showBanner('DRAFT BATTLE — READY');
     } else {
       this.showBanner('READY');
     }
@@ -250,13 +305,26 @@ export class GameEngine {
     this.captureReplayFrame(true);
   }
 
-  setupPuzzle(puzzleId) {
-    const puz = getPuzzleById(puzzleId);
-    this.botId = puz.botId;
-    this.phase = puz.overtime ? 'overtime' : 'active';
+  startTutorial() {
+    this.startMatch({ mode: 'tutorial' });
+  }
+
+  setupTutorial() {
+    const setup = getTutorialSetup();
+    this.mode = 'tutorial';
+    this.puzzleId = null;
+    this.chaosId = null;
+    this.chaosMod = null;
+    this.tutorialActive = true;
+    this.tutorialStep = 0;
+    this.isMultiplayer = false;
+    this.isRemoteGuest = false;
+    this.botId = setup.botId;
+    this.phase = 'active';
     this.elapsed = 0;
-    this.timeRemaining = puz.durationSec;
-    this.startGrace = 0.5;
+    this.timeRemaining = setup.durationSec;
+    this.startGrace = 0.25;
+    this.hitStopTimer = 0;
     this.shatterTimer = 0;
     this.pendingEnd = null;
     this.defeatedSide = null;
@@ -264,6 +332,74 @@ export class GameEngine {
     this.lastTickSecond = -1;
     this.freezeZones = [];
     this.barricades = [];
+    this.cinderStrikes = [];
+    this.elixirRune = null;
+    this.nextRuneTime = 9999;
+    this.lastMove = null;
+    this.moveLog = [];
+    this.floatingBadges = [];
+    this.botQuip = null;
+    this.botQuipTimer = 0;
+    this.result = null;
+    this.replayFrames = [];
+    this.replayAccum = 0;
+    this.statsBySide = { white: makeEmptyStats(), black: makeEmptyStats() };
+
+    this.white = {
+      elixir: setup.whiteElixir,
+      kingHp: setup.whiteHp,
+      maxKingHp: KING_MAX_HP,
+      hand: [...setup.whiteHand],
+      queue: [...setup.whiteQueue],
+      captured: [],
+      breachUnlocked: false,
+      recentCaptureTime: -99,
+      captureStreak: 0,
+    };
+
+    this.black = {
+      elixir: setup.blackElixir,
+      kingHp: setup.blackHp,
+      maxKingHp: KING_MAX_HP,
+      hand: [...setup.blackHand],
+      queue: [...setup.blackQueue],
+      captured: [],
+      breachUnlocked: false,
+      recentCaptureTime: -99,
+      captureStreak: 0,
+    };
+
+    this.pieces = setup.pieces.map((spec) => {
+      const p = this.createPiece(spec.side, spec.type, { col: spec.col, row: spec.row }, 'idle');
+      if (spec.hasMoved) p.hasMoved = true;
+      return p;
+    });
+
+    this.showBanner('TUTORIAL — 3 QUICK STEPS');
+    this.emit({ type: 'TUTORIAL_STEP', step: 0 });
+    this.captureReplayFrame(true);
+  }
+
+  setupPuzzle(puzzleId) {
+    const puz = getPuzzleById(puzzleId);
+    this.botId = puz.botId;
+    this.chaosId = null;
+    this.chaosMod = null;
+    this.tutorialActive = false;
+    this.tutorialStep = 0;
+    this.phase = puz.overtime ? 'overtime' : 'active';
+    this.elapsed = 0;
+    this.timeRemaining = puz.durationSec;
+    this.startGrace = 0.5;
+    this.hitStopTimer = 0;
+    this.shatterTimer = 0;
+    this.pendingEnd = null;
+    this.defeatedSide = null;
+    this.paused = false;
+    this.lastTickSecond = -1;
+    this.freezeZones = [];
+    this.barricades = [];
+    this.cinderStrikes = [];
     this.elixirRune = null;
     this.nextRuneTime = 9999; // Disabled in puzzles for exact determinism
     this.lastMove = null;
@@ -314,15 +450,20 @@ export class GameEngine {
     this.isMultiplayer = false;
     this.isRemoteGuest = false;
     this.paused = false;
+    this.tutorialActive = false;
+    this.tutorialStep = 0;
+    this.chaosId = null;
+    this.chaosMod = null;
     this.setupBoard('idle');
   }
 
   makeSideState(deckSource) {
     const deck = shuffleDeck(deckSource);
+    const maxHp = this.chaosMod && this.chaosMod.kingHp ? this.chaosMod.kingHp : KING_MAX_HP;
     return {
       elixir: START_ELIXIR,
-      kingHp: KING_MAX_HP,
-      maxKingHp: KING_MAX_HP,
+      kingHp: maxHp,
+      maxKingHp: maxHp,
       hand: deck.slice(0, 4),
       queue: deck.slice(4),
       captured: [],
@@ -333,7 +474,9 @@ export class GameEngine {
   }
 
   createPiece(side, type, sq, state = 'idle') {
-    const maxCd = type === 'K' ? COOLDOWN_KING : COOLDOWN_STANDARD;
+    const baseCd = type === 'K' ? COOLDOWN_KING : COOLDOWN_STANDARD;
+    const scale = this.chaosMod && this.chaosMod.cooldownScale ? this.chaosMod.cooldownScale : 1;
+    const maxCd = Number((baseCd * scale).toFixed(2));
     return {
       id: `p_${this.nextId++}`,
       side,
@@ -357,6 +500,7 @@ export class GameEngine {
       maxCooldown: maxCd,
       gilded: false,
       hasCrownShield: false,
+      parryRemaining: 0,
       hasMoved: false,
       premove: null,
       hurtFlash: 0,
@@ -382,6 +526,7 @@ export class GameEngine {
     this.black = this.makeSideState(this.blackDeck);
     this.freezeZones = [];
     this.barricades = [];
+    this.cinderStrikes = [];
     this.elixirRune = null;
     this.nextRuneTime = ELIXIR_RUNE_FIRST_SEC;
     this.lastMove = null;
@@ -395,13 +540,14 @@ export class GameEngine {
     this.replayAccum = 0;
     this.statsBySide = { white: makeEmptyStats(), black: makeEmptyStats() };
 
+    const frontType = this.chaosMod && this.chaosMod.startKnights ? 'N' : 'P';
     this.pieces = [
       this.createPiece('white', 'K', { col: 3, row: 0 }),
-      this.createPiece('white', 'P', { col: 2, row: 1 }),
-      this.createPiece('white', 'P', { col: 3, row: 1 }),
+      this.createPiece('white', frontType, { col: 2, row: 1 }),
+      this.createPiece('white', frontType, { col: 3, row: 1 }),
       this.createPiece('black', 'K', { col: 3, row: 7 }),
-      this.createPiece('black', 'P', { col: 2, row: 6 }),
-      this.createPiece('black', 'P', { col: 3, row: 6 }),
+      this.createPiece('black', frontType, { col: 2, row: 6 }),
+      this.createPiece('black', frontType, { col: 3, row: 6 }),
     ];
   }
 
@@ -717,6 +863,154 @@ export class GameEngine {
     return true;
   }
 
+  playParryCard(side, slotIndex, pieceId) {
+    if (!this.isLivePlay()) return false;
+    const s = this.getSideState(side);
+    if (s.hand[slotIndex] !== 'parry') return false;
+    if (s.elixir < CARD_DEFS.parry.cost) return false;
+
+    const piece = this.pieces.find((p) => p.id === pieceId && p.side === side);
+    if (!piece) return false;
+    if (piece.state === 'moving' || piece.state === 'swapping') return false;
+    if (piece.parryRemaining > 0) return false;
+
+    s.elixir = Math.max(0, s.elixir - CARD_DEFS.parry.cost);
+    this.cycleCard(side, slotIndex);
+
+    piece.parryRemaining = PARRY_DURATION;
+
+    this.pushLog(side, `Parry ${piece.type}@${toAlgebraic(piece.square)}`, undefined, 'parry');
+    this.emit({ type: 'PARRY_CAST', side, at: { ...piece.square } });
+    this.captureReplayFrame(true);
+    return true;
+  }
+
+  playCinderCard(side, slotIndex, originCol, originRow) {
+    if (!this.isLivePlay()) return false;
+    const s = this.getSideState(side);
+    if (s.hand[slotIndex] !== 'cinder') return false;
+    if (s.elixir < CARD_DEFS.cinder.cost) return false;
+
+    const c = clampCinderOrigin(originCol, originRow);
+    s.elixir = Math.max(0, s.elixir - CARD_DEFS.cinder.cost);
+    this.cycleCard(side, slotIndex);
+
+    this.cinderStrikes.push({
+      id: `cinder_${this.nextId++}`,
+      owner: side,
+      col: c.col,
+      row: c.row,
+      remaining: CINDER_TELEGRAPH_SEC,
+      duration: CINDER_TELEGRAPH_SEC,
+    });
+
+    this.pushLog(side, `Cinder ${toAlgebraic(c)}`, undefined, 'cinder');
+    this.emit({ type: 'CINDER_CAST', side, col: c.col, row: c.row });
+    this.captureReplayFrame(true);
+    return true;
+  }
+
+  detonateCinderStrike(strike) {
+    this.emit({ type: 'CINDER_BLAST', side: strike.owner, col: strike.col, row: strike.row });
+
+    let destroyedCount = 0;
+
+    for (let offset = 0; offset < 3; offset++) {
+      const sq = { col: strike.col + offset, row: strike.row };
+
+      const enemyWall = this.barricades.find(
+        (b) => b.owner !== strike.owner && b.square.col === sq.col && b.square.row === sq.row
+      );
+      if (enemyWall) {
+        this.barricades = this.barricades.filter((b) => b.id !== enemyWall.id);
+        this.emit({ type: 'BARRICADE_BREAK', at: sq, side: strike.owner });
+      }
+
+      const victims = this.pieces.filter(
+        (p) =>
+          p.side !== strike.owner &&
+          p.square.col === sq.col &&
+          p.square.row === sq.row &&
+          !(p.state === 'moving' && p.moveIsJump)
+      );
+
+      for (const victim of victims) {
+        if (!this.pieces.includes(victim)) continue;
+
+        if (victim.parryRemaining > 0) {
+          victim.parryRemaining = 0;
+          const defState = this.getSideState(victim.side);
+          defState.elixir = Math.min(MAX_ELIXIR, defState.elixir + PARRY_REFUND);
+          this.statsBySide[victim.side].parries++;
+          this.statsBySide[victim.side].brilliant++;
+          this.hitStopTimer = HIT_STOP_SEC * 1.2;
+          this.pushBadge('brilliant', sq, 'PARRY +2');
+          this.pushLog(victim.side, `Parry Cinder@${toAlgebraic(sq)}`, 'brilliant', 'parry');
+          this.emit({ type: 'PARRY_SUCCESS', side: victim.side, at: { ...sq }, attackerType: 'CINDER' });
+          continue;
+        }
+
+        if (victim.type === 'K') {
+          this.damageKing(victim.side, CINDER_KING_DAMAGE, strike.owner, 'Cinder', sq, true);
+          if (this.phase === 'ended' || this.phase === 'shattering') {
+            this.captureReplayFrame(true);
+            return;
+          }
+          continue;
+        }
+
+        if (!isPieceTargetable(victim)) continue;
+
+        if (victim.hasCrownShield) {
+          victim.hasCrownShield = false;
+          victim.hurtFlash = 0.35;
+          this.hitStopTimer = HIT_STOP_SEC;
+          this.emit({ type: 'CROWN_BREAK', at: sq });
+          this.pushLog(victim.side, `Shield @ ${toAlgebraic(sq)}`);
+          continue;
+        }
+
+        this.pieces = this.pieces.filter((x) => x.id !== victim.id);
+        const attackerState = this.getSideState(strike.owner);
+        attackerState.captured.push(victim.type);
+        this.statsBySide[strike.owner].captures++;
+        destroyedCount++;
+        if (victim.type === 'Q') {
+          this.hitStopTimer = HIT_STOP_SEC;
+        }
+        this.pushLog(strike.owner, `Cinder x${victim.type}${toAlgebraic(sq)}`, undefined, 'cinder');
+        this.emit({
+          type: 'CAPTURE',
+          side: strike.owner,
+          capturer: 'CINDER',
+          victim: victim.type,
+          at: sq,
+          streak: 1,
+          tradeDelta: PIECE_ELIXIR_VALUE[victim.type],
+        });
+      }
+    }
+
+    if (destroyedCount >= 2) {
+      this.statsBySide[strike.owner].great++;
+      this.pushBadge('great', { col: strike.col + 1, row: strike.row }, `x${destroyedCount}`);
+    }
+
+    this.captureReplayFrame(true);
+  }
+
+  updateTutorialProgress() {
+    if (!this.tutorialActive) return;
+    const nextStep = checkTutorialStepAdvance(this, this.tutorialStep);
+    if (nextStep !== this.tutorialStep) {
+      this.tutorialStep = nextStep;
+      this.emit({ type: 'TUTORIAL_STEP', step: this.tutorialStep });
+      if (this.tutorialStep >= 3) {
+        this.showBanner('TUTORIAL COMPLETE');
+      }
+    }
+  }
+
   playFreezeCard(side, slotIndex, originCol, originRow) {
     if (!this.isLivePlay()) return false;
     const s = this.getSideState(side);
@@ -897,12 +1191,15 @@ export class GameEngine {
     if (!this.elixirRune || this.elixirRune.status !== 'active') return false;
     if (!sqEq(this.elixirRune.square, sq)) return false;
     const s = this.getSideState(side);
-    s.elixir = Math.min(MAX_ELIXIR, s.elixir + ELIXIR_RUNE_BONUS);
+    const bonus = (this.chaosMod && this.chaosMod.runeBonus) || ELIXIR_RUNE_BONUS;
+    const interval = (this.chaosMod && this.chaosMod.runeInterval) || ELIXIR_RUNE_INTERVAL_SEC;
+    s.elixir = Math.min(MAX_ELIXIR, s.elixir + bonus);
+    this.statsBySide[side].runesClaimed++;
     const at = { ...this.elixirRune.square };
     this.elixirRune = null;
-    this.nextRuneTime = this.elapsed + ELIXIR_RUNE_INTERVAL_SEC;
-    this.pushLog(side, `Rune +${ELIXIR_RUNE_BONUS} @ ${toAlgebraic(at)}`);
-    this.emit({ type: 'RUNE_CLAIM', side, at, bonus: ELIXIR_RUNE_BONUS });
+    this.nextRuneTime = this.elapsed + interval;
+    this.pushLog(side, `Rune +${bonus} @ ${toAlgebraic(at)}`);
+    this.emit({ type: 'RUNE_CLAIM', side, at, bonus });
     return true;
   }
 
@@ -936,7 +1233,7 @@ export class GameEngine {
 
     if (this.startGrace > 0) {
       this.startGrace = Math.max(0, this.startGrace - dt);
-      if (this.startGrace === 0 && this.mode === 'blitz') {
+      if (this.startGrace === 0 && (this.mode === 'blitz' || this.mode === 'draft')) {
         this.showBanner('GO');
       }
       return;
@@ -949,9 +1246,15 @@ export class GameEngine {
     }
 
     this.elapsed += dt;
-    this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+    if (this.mode !== 'tutorial') {
+      this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+    }
 
-    if (this.mode === 'blitz' && this.phase === 'active' && this.timeRemaining <= OVERTIME_REMAINING_SEC) {
+    if (
+      (this.mode === 'blitz' || this.mode === 'draft' || this.mode === 'chaos') &&
+      this.phase === 'active' &&
+      this.timeRemaining <= OVERTIME_REMAINING_SEC
+    ) {
       this.phase = 'overtime';
       this.showBanner('OVERTIME — 2x ELIXIR & CENTER QUEENS');
       if (!this.isMultiplayer) this.showBotQuip(getBotById(this.botId).quips.overtime, 3.6);
@@ -959,8 +1262,8 @@ export class GameEngine {
       this.captureReplayFrame(true);
     }
 
-    // Center-Line +2 Elixir Rune spawner & 3s telegraph countdown
-    if (this.mode !== 'puzzle') {
+    // Center-Line Elixir Rune spawner & 3s telegraph countdown
+    if (this.mode !== 'puzzle' && this.mode !== 'tutorial') {
       if (!this.elixirRune && this.elapsed >= this.nextRuneTime) {
         this.spawnElixirRune();
       } else if (this.elixirRune && this.elixirRune.status === 'telegraph') {
@@ -980,7 +1283,7 @@ export class GameEngine {
       }
     }
 
-    if (this.timeRemaining <= 10 && this.timeRemaining > 0) {
+    if (this.mode !== 'tutorial' && this.timeRemaining <= 10 && this.timeRemaining > 0) {
       const secInt = Math.ceil(this.timeRemaining);
       if (secInt !== this.lastTickSecond) {
         this.lastTickSecond = secInt;
@@ -988,7 +1291,7 @@ export class GameEngine {
       }
     }
 
-    if (this.timeRemaining <= 0) {
+    if (this.mode !== 'tutorial' && this.timeRemaining <= 0) {
       if (this.mode === 'puzzle') {
         this.finishMatch('black', 'time', false);
         return;
@@ -1017,7 +1320,9 @@ export class GameEngine {
 
     const rate = this.getElixirRate();
     this.white.elixir = Math.min(MAX_ELIXIR, this.white.elixir + rate * dt);
-    this.black.elixir = Math.min(MAX_ELIXIR, this.black.elixir + rate * dt);
+    if (!this.tutorialActive) {
+      this.black.elixir = Math.min(MAX_ELIXIR, this.black.elixir + rate * dt);
+    }
 
     for (let i = 0; i < this.freezeZones.length; i++) {
       this.freezeZones[i].remaining -= dt;
@@ -1029,6 +1334,26 @@ export class GameEngine {
     }
     this.barricades = this.barricades.filter((b) => b.remaining > 0);
 
+    // Tick Cinder 1x3 telegraph timers & detonate expired waves
+    if (this.cinderStrikes.length > 0) {
+      const detonating = [];
+      const activeStrikes = [];
+      for (let i = 0; i < this.cinderStrikes.length; i++) {
+        const strike = this.cinderStrikes[i];
+        strike.remaining -= dt;
+        if (strike.remaining <= 0) {
+          detonating.push(strike);
+        } else {
+          activeStrikes.push(strike);
+        }
+      }
+      this.cinderStrikes = activeStrikes;
+      for (let i = 0; i < detonating.length; i++) {
+        this.detonateCinderStrike(detonating[i]);
+        if (this.phase === 'ended' || this.phase === 'shattering') return;
+      }
+    }
+
     const snapshot = [...this.pieces];
     for (let i = 0; i < snapshot.length; i++) {
       const p = snapshot[i];
@@ -1038,6 +1363,7 @@ export class GameEngine {
       if (p.checkFlash > 0) p.checkFlash = Math.max(0, p.checkFlash - dt);
       if (p.landBounce > 0) p.landBounce = Math.max(0, p.landBounce - dt);
       if (p.justReadyFlash > 0) p.justReadyFlash = Math.max(0, p.justReadyFlash - dt);
+      if (p.parryRemaining > 0) p.parryRemaining = Math.max(0, p.parryRemaining - dt);
 
       const frozen = isFrozenForSide(p.square, p.side, this.freezeZones);
 
@@ -1135,6 +1461,10 @@ export class GameEngine {
       }
     }
 
+    if (this.tutorialActive) {
+      this.updateTutorialProgress();
+    }
+
     this.replayAccum += dt;
     if (this.replayAccum >= 0.25) {
       this.replayAccum = 0;
@@ -1168,6 +1498,10 @@ export class GameEngine {
       this.barricades[i].remaining = Math.max(0, this.barricades[i].remaining - dt);
     }
 
+    for (let i = 0; i < this.cinderStrikes.length; i++) {
+      this.cinderStrikes[i].remaining = Math.max(0, this.cinderStrikes[i].remaining - dt);
+    }
+
     if (this.elixirRune && this.elixirRune.status === 'telegraph') {
       this.elixirRune.remainingTelegraph = Math.max(0, this.elixirRune.remainingTelegraph - dt);
     }
@@ -1190,6 +1524,7 @@ export class GameEngine {
       if (p.landBounce > 0) p.landBounce = Math.max(0, p.landBounce - dt);
       if (p.hurtFlash > 0) p.hurtFlash = Math.max(0, p.hurtFlash - dt);
       if (p.justReadyFlash > 0) p.justReadyFlash = Math.max(0, p.justReadyFlash - dt);
+      if (p.parryRemaining > 0) p.parryRemaining = Math.max(0, p.parryRemaining - dt);
     }
   }
 
@@ -1282,6 +1617,42 @@ export class GameEngine {
 
     if (occupant && occupant.side === p.side) {
       this.startRecoil(p, p.fromSquare, false);
+      return;
+    }
+
+    // AEGIS PARRY: blocks & punishes incoming strikes or captures (+2 Elixir refund)!
+    if (occupant && occupant.side !== p.side && occupant.parryRemaining > 0) {
+      occupant.parryRemaining = 0;
+      this.hitStopTimer = HIT_STOP_SEC * 1.4;
+
+      const defenderSide = this.getSideState(occupant.side);
+      defenderSide.elixir = Math.min(MAX_ELIXIR, defenderSide.elixir + PARRY_REFUND);
+      this.statsBySide[occupant.side].parries++;
+      this.statsBySide[occupant.side].brilliant++;
+
+      if (p.type === 'K') {
+        p.hasMoved = true;
+        p.cooldown = p.maxCooldown;
+        this.startRecoil(p, p.fromSquare, true);
+      } else {
+        this.pieces = this.pieces.filter((x) => x.id !== p.id);
+        defenderSide.captured.push(p.type);
+        this.statsBySide[occupant.side].captures++;
+      }
+
+      if (occupant.side === 'white' && !this.isMultiplayer && !this.tutorialActive) {
+        this.showBotQuip(getBotById(this.botId).quips.brilliant, 3.0);
+      }
+
+      this.pushBadge('brilliant', dest, 'PARRY +2');
+      this.pushLog(occupant.side, `Parry x${p.type}@${toAlgebraic(dest)}`, 'brilliant', 'parry');
+      this.emit({
+        type: 'PARRY_SUCCESS',
+        side: occupant.side,
+        at: { ...dest },
+        attackerType: p.type,
+      });
+      this.captureReplayFrame(true);
       return;
     }
 
@@ -1455,8 +1826,10 @@ export class GameEngine {
     } else {
       p.gilded = true;
       p.hasCrownShield = true;
-      p.maxCooldown = COOLDOWN_GILDED;
-      p.cooldown = Math.min(p.cooldown, COOLDOWN_GILDED);
+      const scale = this.chaosMod && this.chaosMod.cooldownScale ? this.chaosMod.cooldownScale : 1;
+      const gildedCd = Math.max(0.75, Number((COOLDOWN_GILDED * scale).toFixed(2)));
+      p.maxCooldown = gildedCd;
+      p.cooldown = Math.min(p.cooldown, gildedCd);
       this.emit({ type: 'PROMOTE', side: p.side, at: p.square, toQueen: false });
     }
     this.checkImmediateCheckTrigger(p);
@@ -1530,8 +1903,10 @@ export class GameEngine {
 
     // King Last-Stand Adrenaline (<= 5 HP): King's personal dodge ring speeds up 2.2s -> 1.6s!
     if (prevHp > KING_LAST_STAND_HP && victimState.kingHp <= KING_LAST_STAND_HP && victimState.kingHp > 0 && kingPiece) {
-      kingPiece.maxCooldown = COOLDOWN_KING_LAST_STAND;
-      kingPiece.cooldown = Math.min(kingPiece.cooldown, COOLDOWN_KING_LAST_STAND);
+      const scale = this.chaosMod && this.chaosMod.cooldownScale ? this.chaosMod.cooldownScale : 1;
+      const lastStandCd = Math.max(0.85, Number((COOLDOWN_KING_LAST_STAND * scale).toFixed(2)));
+      kingPiece.maxCooldown = lastStandCd;
+      kingPiece.cooldown = Math.min(kingPiece.cooldown, lastStandCd);
       if (victimSide === 'white' || this.isMultiplayer) {
         this.showBanner('LAST STAND — KING 1.6s SPEED');
       }
@@ -1562,6 +1937,9 @@ export class GameEngine {
       this.shatterTimer = SHATTER_DURATION_SEC;
       this.pendingEnd = { winner, reason };
       this.defeatedSide = oppositeSide(winner);
+      if (this.tutorialActive) {
+        this.updateTutorialProgress();
+      }
       const loserKing = this.pieces.find((p) => p.side === this.defeatedSide && p.type === 'K');
       this.emit({
         type: 'KING_SHATTER',
@@ -1579,7 +1957,7 @@ export class GameEngine {
     this.phase = 'ended';
 
     let eloDelta = 0;
-    if (this.mode !== 'puzzle') {
+    if (this.mode !== 'puzzle' && this.mode !== 'tutorial') {
       const oppElo = this.isMultiplayer ? this.playerElo : getBotById(this.botId).elo;
       const expected = 1 / (1 + Math.pow(10, (oppElo - this.playerElo) / 400));
       const score = winner === 'white' ? 1 : winner === 'draw' ? 0.5 : 0;
@@ -1592,6 +1970,7 @@ export class GameEngine {
       eloDelta,
       mode: this.mode,
       puzzleId: this.puzzleId,
+      chaosId: this.chaosId,
       stats: { ...this.statsBySide.white },
       statsBySide: {
         white: { ...this.statsBySide.white },
@@ -1599,7 +1978,11 @@ export class GameEngine {
       },
     };
 
-    if (!this.isMultiplayer && this.mode !== 'puzzle') {
+    if (this.tutorialActive) {
+      this.updateTutorialProgress();
+    }
+
+    if (!this.isMultiplayer && this.mode !== 'puzzle' && this.mode !== 'tutorial') {
       const bot = getBotById(this.botId);
       if (winner === 'white') this.showBotQuip(bot.quips.lose, 5.5);
       else if (winner === 'black') this.showBotQuip(bot.quips.win, 5.5);
@@ -1619,6 +2002,7 @@ export class GameEngine {
       t: Number(this.elapsed.toFixed(2)),
       timeRemaining: Number(this.timeRemaining.toFixed(2)),
       phase: this.phase,
+      chaosId: this.chaosId,
       whiteHp: this.white.kingHp,
       blackHp: this.black.kingHp,
       whiteElixir: Number(this.white.elixir.toFixed(2)),
@@ -1628,6 +2012,7 @@ export class GameEngine {
       lastMove: this.lastMove ? { from: { ...this.lastMove.from }, to: { ...this.lastMove.to }, side: this.lastMove.side } : null,
       freezeZones: this.freezeZones.map((z) => ({ ...z })),
       barricades: this.barricades.map((b) => ({ ...b, square: { ...b.square } })),
+      cinderStrikes: this.cinderStrikes.map((c) => ({ ...c })),
       pieces: this.pieces.map((p) => ({
         id: p.id,
         side: p.side,
@@ -1642,6 +2027,7 @@ export class GameEngine {
         maxCooldown: p.maxCooldown,
         gilded: p.gilded,
         hasCrownShield: p.hasCrownShield,
+        parryRemaining: Number((p.parryRemaining || 0).toFixed(2)),
         moveIsJump: p.moveIsJump,
         moveProgress: p.moveProgress,
         hurtFlash: p.hurtFlash,
@@ -1655,6 +2041,7 @@ export class GameEngine {
     return {
       phase: this.phase,
       mode: this.mode,
+      chaosId: this.chaosId,
       elapsed: this.elapsed,
       timeRemaining: this.timeRemaining,
       startGrace: this.startGrace,
@@ -1664,6 +2051,7 @@ export class GameEngine {
       pieces: this.pieces,
       freezeZones: this.freezeZones,
       barricades: this.barricades,
+      cinderStrikes: this.cinderStrikes,
       elixirRune: this.elixirRune,
       lastMove: this.lastMove,
       moveLog: this.moveLog.slice(0, 25),
@@ -1679,6 +2067,8 @@ export class GameEngine {
 
     this.phase = net.phase;
     this.mode = net.mode;
+    this.chaosId = net.chaosId || null;
+    this.chaosMod = getChaosById(this.chaosId);
     this.elapsed = net.elapsed;
     this.timeRemaining = net.timeRemaining;
     this.startGrace = net.startGrace;
@@ -1687,6 +2077,7 @@ export class GameEngine {
     this.black = net.black;
     this.freezeZones = net.freezeZones;
     this.barricades = net.barricades || [];
+    this.cinderStrikes = net.cinderStrikes || [];
     this.elixirRune = net.elixirRune || null;
     this.lastMove = net.lastMove;
     this.moveLog = net.moveLog;
@@ -1701,6 +2092,7 @@ export class GameEngine {
       const jumpDist = prev ? Math.hypot(np.renderX - prev.renderX, np.renderY - prev.renderY) : 99;
       return {
         ...np,
+        parryRemaining: np.parryRemaining || 0,
         netX: np.renderX,
         netY: np.renderY,
         renderX: prev && jumpDist < 4.5 ? prev.renderX : np.renderX,

@@ -17,6 +17,13 @@ export function toAlgebraic(sq) {
   return `${file}${sq.row + 1}`;
 }
 
+export function clampCinderOrigin(col, row) {
+  return {
+    col: Math.max(0, Math.min(COLS - 3, col)),
+    row: Math.max(0, Math.min(ROWS - 1, row)),
+  };
+}
+
 export function isSquareCoveredByZone(sq, zone) {
   return (
     sq.col >= zone.col &&

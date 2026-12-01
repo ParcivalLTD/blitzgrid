@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#262421" />
+  <title>Terms of Service - Drop-Chess</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <style>
+    :root {
+      --bg-app: #302e2b;
+      --bg-rail: #262421;
+      --bg-surface: #383531;
+      --border-subtle: #3d3a35;
+      --text-primary: #eeede8;
+      --text-secondary: #a8a49c;
+      --text-muted: #78746c;
+      --cta-green: #81b64c;
+      --gold: #dda938;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background-color: var(--bg-app);
+      color: var(--text-primary);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .topbar {
+      background: var(--bg-rail);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 16px 20px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    .topbar-inner {
+      max-width: 760px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text-primary);
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: 0.01em;
+    }
+
+    .brand svg {
+      width: 28px;
+      height: 28px;
+      flex-shrink: 0;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 13px;
+    }
+
+    .nav-links a {
+      color: var(--text-secondary);
+      text-decoration: none;
+      padding: 6px 10px;
+      border-radius: 5px;
+      border: 1px solid transparent;
+      transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--text-primary);
+      background: var(--bg-surface);
+      border-color: var(--border-subtle);
+    }
+
+    .nav-links a.primary {
+      background: var(--cta-green);
+      color: #191816;
+      font-weight: 700;
+    }
+
+    .nav-links a.primary:hover {
+      background: #90c45b;
+      color: #191816;
+    }
+
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 32px 20px 64px;
+    }
+
+    .header-card {
+      background: var(--bg-rail);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 24px;
+      margin-bottom: 24px;
+    }
+
+    .kicker {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--gold);
+      margin-bottom: 8px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 28px;
+      line-height: 1.2;
+      font-weight: 800;
+    }
+
+    .meta {
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: 13px;
+    }
+
+    section {
+      background: var(--bg-rail);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 22px 24px;
+      margin-bottom: 16px;
+    }
+
+    h2 {
+      margin: 0 0 10px;
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    p {
+      margin: 0 0 12px;
+      color: var(--text-secondary);
+      font-size: 14px;
+    }
+
+    p:last-child {
+      margin-bottom: 0;
+    }
+
+    ul {
+      margin: 0 0 12px;
+      padding-left: 20px;
+      color: var(--text-secondary);
+      font-size: 14px;
+    }
+
+    li {
+      margin-bottom: 6px;
+    }
+
+    code {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-size: 12px;
+      color: var(--text-primary);
+    }
+
+    a {
+      color: var(--cta-green);
+    }
+
+    footer {
+      max-width: 760px;
+      margin: 24px auto 0;
+      padding-top: 16px;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="./">
+        <svg viewBox="0 0 512 512" fill="none" aria-hidden="true">
+          <rect width="512" height="512" rx="96" fill="#262421"/>
+          <rect x="44" y="44" width="424" height="424" rx="52" fill="#EEEED2" stroke="#181715" stroke-width="24"/>
+          <path d="M256 56 H416 C440 56 456 72 456 96 V256 H256 Z" fill="#769656"/>
+          <path d="M56 256 H256 V456 H96 C72 456 56 440 56 416 Z" fill="#769656"/>
+          <path d="M256 56 V456 M56 256 H456" stroke="#1d1c1a" stroke-width="14"/>
+          <path d="M294 110 L176 268 H266 L224 402 L346 238 H258 Z" fill="#F7F3E7" stroke="#181715" stroke-width="22" stroke-linejoin="round"/>
+        </svg>
+        <span>Drop-Chess</span>
+      </a>
+      <nav class="nav-links" aria-label="Legal navigation">
+        <a href="./privacy.html">Privacy Policy</a>
+        <a class="primary" href="./">Play Drop-Chess</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="header-card">
+      <div class="kicker">Legal &amp; Fair Play</div>
+      <h1>Terms of Service</h1>
+      <p class="meta">Effective Date: December 1, 2026 &middot; Applies to Drop-Chess Web PWA, iOS, and Android apps.</p>
+    </div>
+
+    <section>
+      <h2>1. Acceptance of Terms</h2>
+      <p>By accessing or playing Drop-Chess (on the web or via our native mobile applications), you agree to these Terms of Service and our <a href="./privacy.html">Privacy Policy</a>. If you do not agree, please discontinue use of the game.</p>
+    </section>
+
+    <section>
+      <h2>2. Guest Accounts, Local Saves, and Cloud Sync</h2>
+      <p>Drop-Chess uses device-local storage paired with an optional pseudonymous guest token to preserve your deck, ELO rating, and puzzle streaks. Because guest tokens are stored on your device without an email password recovery flow, clearing device data or uninstalling without backing up may reset local progress.</p>
+      <p>You may permanently delete your server-side profile, guest token, and leaderboard records at any time via <strong>Settings &rarr; Delete My Data</strong>.</p>
+    </section>
+
+    <section>
+      <h2>3. Fair Play and Leaderboard Conduct</h2>
+      <p>To keep Drop-Chess competitive and welcoming for all players, you agree not to:</p>
+      <ul>
+        <li>Submit forged ELO ratings, manipulated Daily Challenge times, or automated script results to the API.</li>
+        <li>Choose abusive, hateful, explicit, or impersonating leaderboard handles. Handles are automatically filtered and may be reset or removed upon user report.</li>
+        <li>Attempt to overload, disrupt, or exploit WebSocket matchmaking, room creation, or reporting endpoints.</li>
+      </ul>
+      <p>We reserve the right to rate-limit, reset, or remove leaderboard entries or guest tokens that violate fair-play standards.</p>
+    </section>
+
+    <section>
+      <h2>4. Live Multiplayer, Bot Fallback, and Emotes</h2>
+      <p>Online matchmaking pairs players by ELO band. If no human opponent is available within 12 seconds, the queue may automatically transition you into a match against an ELO-matched Drop-Chess AI bot so you can play immediately.</p>
+      <p>In-match communication is limited to pre-defined preset emotes subject to cooldown rate limits. Drop-Chess does not provide free-text chat in live matches.</p>
+    </section>
+
+    <section>
+      <h2>5. Custom Server Endpoints</h2>
+      <p>Drop-Chess allows advanced players to configure a custom self-hosted server origin in Settings. When connecting to a third-party or self-hosted server, you are solely responsible for the privacy practices and operation of that server.</p>
+    </section>
+
+    <section>
+      <h2>6. Intellectual Property</h2>
+      <p>All original game code, visual assets, sound synthesis, and branding in Drop-Chess remain the property of their respective authors. You are granted a personal, non-exclusive, revocable license to play Drop-Chess for non-commercial entertainment.</p>
+    </section>
+
+    <section>
+      <h2>7. Disclaimer and Limitation of Liability</h2>
+      <p>Drop-Chess is provided "as is" and "as available" without warranties of any kind, whether express or implied, including uninterrupted availability of online servers or leaderboards. To the fullest extent permitted by law, the maintainers of Drop-Chess shall not be liable for any indirect, incidental, or consequential damages arising from your use of the game.</p>
+    </section>
+
+    <section>
+      <h2>8. Contact</h2>
+      <p>Questions about these Terms or reports regarding fair play can be sent to <code>support@dropchess.app</code>.</p>
+    </section>
+
+    <footer>
+      <span>Drop-Chess &middot; Grounded 6x8 Real-Time Chess</span>
+      <span><a href="./privacy.html">Privacy Policy</a> &middot; <a href="./">Return to Game</a></span>
+    </footer>
+  </main>
+</body>
+</html>

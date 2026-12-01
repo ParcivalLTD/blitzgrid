@@ -1,25 +1,122 @@
 // Custom hand-drawn Staunton chess pieces (100x100 local viewBox).
-// Unmistakable Chess.com Neo silhouette + ink crosshatching + expressive King states.
+// Unmistakable Chess.com Neo silhouette + ink crosshatching + expressive King states + skin palettes.
 
-function getPalette(side) {
-  if (side === 'white') {
-    return {
+export const PIECE_SKINS_LIST = ['classic', 'parchment', 'elden', 'gilded'];
+
+let activePieceSkin = 'classic';
+
+export function setActivePieceSkin(skinId) {
+  activePieceSkin = PIECE_SKINS_LIST.includes(skinId) ? skinId : 'classic';
+  return activePieceSkin;
+}
+
+export function getActivePieceSkin() {
+  return activePieceSkin;
+}
+
+const PIECE_PALETTES = {
+  classic: {
+    white: {
       fill: '#f7f3e7',
       shade: '#ddd5c2',
       stroke: '#1d1c1a',
       hatch: '#8f8776',
       highlight: '#ffffff',
       eye: '#1d1c1a',
-    };
-  }
-  return {
-    fill: '#33302c',
-    shade: '#201e1c',
-    stroke: '#121110',
-    hatch: '#68635b',
-    highlight: '#878177',
-    eye: '#eae5d8',
-  };
+      accent: '#dda938',
+      gem: '#e5b84b',
+      baseTrim: null,
+    },
+    black: {
+      fill: '#33302c',
+      shade: '#201e1c',
+      stroke: '#121110',
+      hatch: '#68635b',
+      highlight: '#878177',
+      eye: '#eae5d8',
+      accent: '#dda938',
+      gem: '#e5b84b',
+      baseTrim: null,
+    },
+  },
+  parchment: {
+    white: {
+      fill: '#f6e7c8',
+      shade: '#d4b886',
+      stroke: '#2d1e12',
+      hatch: '#927247',
+      highlight: '#fff8e8',
+      eye: '#2d1e12',
+      accent: '#c88d32',
+      gem: '#dca140',
+      baseTrim: '#8c683d',
+    },
+    black: {
+      fill: '#4a3525',
+      shade: '#2e1f14',
+      stroke: '#170f09',
+      hatch: '#805e42',
+      highlight: '#a68262',
+      eye: '#f3e1bd',
+      accent: '#d49a3a',
+      gem: '#e0ab4e',
+      baseTrim: '#7a593d',
+    },
+  },
+  elden: {
+    white: {
+      fill: '#ebe4d1',
+      shade: '#c7bda6',
+      stroke: '#1f1a17',
+      hatch: '#8a7e67',
+      highlight: '#e5b34b',
+      eye: '#1f1a17',
+      accent: '#e5b34b',
+      gem: '#e5b34b',
+      baseTrim: '#e5b34b',
+    },
+    black: {
+      fill: '#221b24',
+      shade: '#140f17',
+      stroke: '#0c080e',
+      hatch: '#7d282d',
+      highlight: '#dc2626',
+      eye: '#dc2626',
+      accent: '#dc2626',
+      gem: '#dc2626',
+      baseTrim: '#dc2626',
+    },
+  },
+  gilded: {
+    white: {
+      fill: '#ffffff',
+      shade: '#d6dbe6',
+      stroke: '#1d3557',
+      hatch: '#6e83a3',
+      highlight: '#ffffff',
+      eye: '#1d3557',
+      accent: '#dda938',
+      gem: '#dda938',
+      baseTrim: '#dda938',
+    },
+    black: {
+      fill: '#1d2438',
+      shade: '#111624',
+      stroke: '#0a0e18',
+      hatch: '#a68334',
+      highlight: '#dda938',
+      eye: '#f2cf66',
+      accent: '#dda938',
+      gem: '#f2cf66',
+      baseTrim: '#dda938',
+    },
+  },
+};
+
+function getPalette(side, skinId) {
+  const skinKey = skinId && PIECE_PALETTES[skinId] ? skinId : activePieceSkin;
+  const set = PIECE_PALETTES[skinKey] || PIECE_PALETTES.classic;
+  return side === 'white' ? set.white : set.black;
 }
 
 function pawnBody(p) {
@@ -39,7 +136,7 @@ function pawnBody(p) {
     <!-- Hand-inked highlight & crosshatch -->
     <path d="M41.5 27.5 C42.5 24 45 22.2 48 21.8" stroke="${p.highlight}" stroke-width="2.2" stroke-linecap="round"/>
     <path d="M54 57 L58 55 M54.5 62 L59 60 M55.5 67 L60 65" stroke="${p.hatch}" stroke-width="1.6" stroke-linecap="round"/>
-    <path d="M30 81.2 H70" stroke="${p.stroke}" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+    <path d="M30 81.2 H70" stroke="${p.baseTrim || p.stroke}" stroke-width="2" stroke-linecap="round" opacity="${p.baseTrim ? '0.85' : '0.55'}"/>
   `;
 }
 
@@ -60,7 +157,7 @@ function knightBody(p) {
     <circle cx="27.2" cy="43.5" r="1.5" fill="${p.stroke}"/>
     <path d="M25.5 47.5 C29.5 47.5 33 45.8 36 43.2" stroke="${p.stroke}" stroke-width="2" stroke-linecap="round"/>
     <path d="M35 28.5 C37.2 24.5 40 20.5 42.5 18.2" stroke="${p.highlight}" stroke-width="1.9" stroke-linecap="round"/>
-    <path d="M27.5 81.5 H72.5" stroke="${p.stroke}" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+    <path d="M27.5 81.5 H72.5" stroke="${p.baseTrim || p.stroke}" stroke-width="2" stroke-linecap="round" opacity="${p.baseTrim ? '0.85' : '0.55'}"/>
   `;
 }
 
@@ -81,11 +178,11 @@ function bishopBody(p) {
     <!-- Classic diagonal mitre slit -->
     <path d="M57.5 25.5 L47.2 35.8" stroke="${p.stroke}" stroke-width="3.5" stroke-linecap="round"/>
     <!-- Top finial orb -->
-    <circle cx="50" cy="14" r="4.6" fill="${p.fill}" stroke="${p.stroke}" stroke-width="3.1"/>
+    <circle cx="50" cy="14" r="4.6" fill="${p.baseTrim ? p.gem : p.fill}" stroke="${p.stroke}" stroke-width="3.1"/>
     <!-- Highlight & crosshatch -->
     <path d="M39.5 34.5 C39 29 41.8 24.5 45.5 22.2" stroke="${p.highlight}" stroke-width="2.1" stroke-linecap="round"/>
     <path d="M54 58 L58.5 56 M55 63.5 L60 61.5 M56 69 L61 67" stroke="${p.hatch}" stroke-width="1.6" stroke-linecap="round"/>
-    <path d="M28 81.5 H72" stroke="${p.stroke}" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+    <path d="M28 81.5 H72" stroke="${p.baseTrim || p.stroke}" stroke-width="2" stroke-linecap="round" opacity="${p.baseTrim ? '0.85' : '0.55'}"/>
   `;
 }
 
@@ -104,7 +201,8 @@ function rookBody(p) {
     <!-- Masonry ink lines & hatching -->
     <path d="M31 40 H69 M34 52 H66 M33 64 H67" stroke="${p.stroke}" stroke-width="1.8" opacity="0.4"/>
     <path d="M57 45 L63 43 M57.5 56 L64 54 M58 67.5 L65 65.5" stroke="${p.hatch}" stroke-width="1.7" stroke-linecap="round"/>
-    <path d="M38 44 V71" stroke="${p.highlight}" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+    <path d="M38 44 V71" stroke="${p.highlight}" stroke-width="2" stroke-linecap="round" opacity="0.78"/>
+    ${p.baseTrim ? `<path d="M26.5 81.8 H73.5" stroke="${p.baseTrim}" stroke-width="2" stroke-linecap="round" opacity="0.85"/>` : ''}
   `;
 }
 
@@ -120,13 +218,13 @@ function queenBody(p) {
     <!-- Five coronet pearls -->
     <circle cx="21.5" cy="29" r="3.6" fill="${p.fill}" stroke="${p.stroke}" stroke-width="2.6"/>
     <circle cx="40.5" cy="21" r="3.8" fill="${p.fill}" stroke="${p.stroke}" stroke-width="2.6"/>
-    <circle cx="50" cy="18.5" r="4.1" fill="#e5b84b" stroke="${p.stroke}" stroke-width="2.6"/>
+    <circle cx="50" cy="18.5" r="4.1" fill="${p.gem}" stroke="${p.stroke}" stroke-width="2.6"/>
     <circle cx="59.5" cy="21" r="3.8" fill="${p.fill}" stroke="${p.stroke}" stroke-width="2.6"/>
     <circle cx="78.5" cy="29" r="3.6" fill="${p.fill}" stroke="${p.stroke}" stroke-width="2.6"/>
     <!-- Waistband & ink hatching -->
-    <path d="M32 64.5 C42 62 58 62 68 64.5" stroke="${p.stroke}" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M32 64.5 C42 62 58 62 68 64.5" stroke="${p.baseTrim || p.stroke}" stroke-width="2.4" stroke-linecap="round"/>
     <path d="M55 54 L63 51 M55.5 60 L64 57 M56 68 L64.5 66" stroke="${p.hatch}" stroke-width="1.7" stroke-linecap="round"/>
-    <path d="M27.5 81.5 H72.5" stroke="${p.stroke}" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+    <path d="M27.5 81.5 H72.5" stroke="${p.baseTrim || p.stroke}" stroke-width="2" stroke-linecap="round" opacity="${p.baseTrim ? '0.85' : '0.55'}"/>
   `;
 }
 
@@ -172,7 +270,7 @@ function kingBody(p, opts = {}) {
     <ellipse cx="50" cy="88.5" rx="29" ry="5.5" fill="rgba(16,15,13,0.25)"/>
     <!-- Royal Cross Finial -->
     <path d="M50 8.5 V26.5 M42.5 15.5 H57.5" stroke="${p.stroke}" stroke-width="4.4" stroke-linecap="round"/>
-    <path d="M50 9.5 V25.5 M43.5 15.5 H56.5" stroke="#dda938" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M50 9.5 V25.5 M43.5 15.5 H56.5" stroke="${p.accent}" stroke-width="1.8" stroke-linecap="round"/>
     <!-- Base -->
     <path d="M22.5 85.5 C24 78.5 30 75 37 74 H63 C70 75 76 78.5 77.5 85.5 Z" fill="${p.fill}" stroke="${p.stroke}" stroke-width="3.4" stroke-linejoin="round"/>
     <path d="M55 75.5 H63 C68.5 76.2 73.5 78.5 75 84 H55.5 Z" fill="${p.shade}"/>
@@ -182,11 +280,11 @@ function kingBody(p, opts = {}) {
     <!-- Center Crown Arch -->
     <path d="M40.5 35 C42 26.5 45.8 23.5 50 23.5 C54.2 23.5 58 26.5 59.5 35" fill="${p.fill}" stroke="${p.stroke}" stroke-width="3.3" stroke-linecap="round"/>
     <!-- Belt -->
-    <path d="M31.5 66.5 C42 64 58 64 68.5 66.5" stroke="${p.stroke}" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M31.5 66.5 C42 64 58 64 68.5 66.5" stroke="${p.baseTrim || p.stroke}" stroke-width="2.4" stroke-linecap="round"/>
     ${faceMarkup}
     ${crackMarkup}
     ${sweatMarkup}
-    <path d="M27.5 82 H72.5" stroke="${p.stroke}" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+    <path d="M27.5 82 H72.5" stroke="${p.baseTrim || p.stroke}" stroke-width="2" stroke-linecap="round" opacity="${p.baseTrim ? '0.85' : '0.55'}"/>
   `;
 }
 
@@ -194,7 +292,7 @@ function kingBody(p, opts = {}) {
  * Render inner SVG markup for a piece in a 100x100 coordinate frame.
  */
 export function renderPieceInner(type, side, opts = {}) {
-  const palette = getPalette(side);
+  const palette = getPalette(side, opts.skin);
   let body = '';
   switch (type) {
     case 'P':
@@ -217,7 +315,28 @@ export function renderPieceInner(type, side, opts = {}) {
       break;
   }
 
+  let underlays = '';
   let overlays = '';
+
+  if (opts.parryActive) {
+    // Soft luminous radial glow behind the piece (no SVG defs ID collision across multiple pieces)
+    underlays += `
+      <circle cx="50" cy="51" r="45.5" fill="#f5c542" fill-opacity="0.16"/>
+      <circle cx="50" cy="51" r="36" fill="#fff3b0" fill-opacity="0.16"/>
+    `;
+    // Unmistakable golden counter-ward dashed ring + rotating tick arc + 4 cardinal ward glints
+    overlays += `
+      <g class="parry-ward-ring">
+        <circle cx="50" cy="51" r="44.5" fill="none" stroke="#f5c542" stroke-width="3.6" stroke-dasharray="11 6" stroke-linecap="round" opacity="0.96"/>
+        <circle cx="50" cy="51" r="39.5" fill="none" stroke="#fff6c7" stroke-width="1.6" stroke-dasharray="4 11" stroke-linecap="round" opacity="0.9"/>
+        <path d="M50 3.2 L52.2 7.2 L50 11.2 L47.8 7.2 Z" fill="#fff7cc" stroke="#996b08" stroke-width="1.1"/>
+        <path d="M50 90.8 L52.2 94.8 L50 98.8 L47.8 94.8 Z" fill="#fff7cc" stroke="#996b08" stroke-width="1.1"/>
+        <path d="M2.2 51 L6.2 48.8 L10.2 51 L6.2 53.2 Z" fill="#fff7cc" stroke="#996b08" stroke-width="1.1"/>
+        <path d="M89.8 51 L93.8 48.8 L97.8 51 L93.8 53.2 Z" fill="#fff7cc" stroke="#996b08" stroke-width="1.1"/>
+      </g>
+    `;
+  }
+
   if (opts.gilded) {
     overlays += `
       <g transform="translate(62, 6) scale(0.95)">
@@ -231,7 +350,7 @@ export function renderPieceInner(type, side, opts = {}) {
     `;
   }
 
-  return body + overlays;
+  return underlays + body + overlays;
 }
 
 /** Standalone <svg> wrapper for Card Hand & Captured tray. */

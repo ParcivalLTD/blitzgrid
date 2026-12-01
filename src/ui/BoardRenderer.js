@@ -1,5 +1,6 @@
 import { CARD_DEFS, COLS, KING_MAX_HP, LAND_BOUNCE_SEC, READY_FLASH_SEC, ROWS } from '../engine/constants.js';
 import {
+  clampCinderOrigin,
   findAllChecks,
   getBarricadeAt,
   getLegalDropSquares,
@@ -12,6 +13,7 @@ import {
   sqEq,
 } from '../engine/chessRules.js';
 import { clampFreezeOrigin, getPromoteOutcome } from '../engine/GameEngine.js';
+import { TUTORIAL_STEPS } from '../engine/tutorial.js';
 import { renderPieceInner } from '../art/pieces.js';
 import { renderBadgeSvg } from '../art/badges.js';
 
@@ -82,6 +84,13 @@ export class BoardRenderer {
     if (frame) {
       this.clearSelection();
       this.userArrows = [];
+    }
+  }
+
+  refreshPieceArt() {
+    this.pieceNodes.clear();
+    if (this.layers.pieces) {
+      this.layers.pieces.innerHTML = '';
     }
   }
 
@@ -156,6 +165,10 @@ export class BoardRenderer {
         return this.engine.playHasteCard(side, cmd.slotIndex, cmd.pieceId);
       case 'WALL':
         return this.engine.playWallCard(side, cmd.slotIndex, cmd.targetSquare);
+      case 'PARRY':
+        return this.engine.playParryCard(side, cmd.slotIndex, cmd.pieceId);
+      case 'CINDER':
+        return this.engine.playCinderCard(side, cmd.slotIndex, cmd.col, cmd.row);
       default:
         return false;
     }
@@ -187,6 +200,14 @@ export class BoardRenderer {
         <line x1="0" y1="0" x2="0" y2="16" stroke="#c8f0ff" stroke-width="2.2" stroke-opacity="0.45"/>
         <line x1="8" y1="0" x2="8" y2="16" stroke="#4296c2" stroke-width="1.3" stroke-opacity="0.35"/>
       </pattern>
+      <pattern id="cinder-hatch" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+        <line x1="0" y1="0" x2="0" y2="16" stroke="#ff7a29" stroke-width="3" stroke-opacity="0.5"/>
+        <line x1="8" y1="0" x2="8" y2="16" stroke="#d92b2b" stroke-width="2" stroke-opacity="0.4"/>
+      </pattern>
+      <pattern id="cinder-crosshatch" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <line x1="0" y1="0" x2="0" y2="14" stroke="#ff6b2b" stroke-width="1.9" stroke-opacity="0.48"/>
+        <line x1="0" y1="0" x2="14" y2="0" stroke="#e03a2b" stroke-width="1.5" stroke-opacity="0.36"/>
+      </pattern>
       <radialGradient id="check-halo" cx="50%" cy="50%" r="50%">
         <stop offset="0%" stop-color="#e03b35" stop-opacity="0.9"/>
         <stop offset="65%" stop-color="#cc3f3b" stop-opacity="0.45"/>
@@ -203,6 +224,9 @@ export class BoardRenderer {
       </marker>
       <marker id="hint-arrow-head" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto-start-reverse">
         <path d="M 1 1.5 L 8.5 5 L 1 8.5 Z" fill="#f7f4eb"/>
+      </marker>
+      <marker id="tutorial-arrow-head" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.4" markerHeight="4.4" orient="auto-start-reverse">
+        <path d="M 0.8 1.2 L 8.8 5 L 0.8 8.8 Z" fill="#f5c542" stroke="#1b1917" stroke-width="0.9" stroke-linejoin="round"/>
       </marker>
     `;
     this.svg.appendChild(defs);
@@ -279,12 +303,14 @@ export class BoardRenderer {
       'centerLine',
       'rune',
       'freezes',
+      'cinders',
       'barricades',
       'threatPeek',
       'targets',
       'arrows',
       'pieces',
       'onboardingHint',
+      'tutorialGuide',
       'dragGhost',
       'badges',
     ];
@@ -667,6 +693,34 @@ export class BoardRenderer {
       return false;
     }
 
+    if (cardId === 'parry') {
+      const p = getPieceAt(sq, this.engine.pieces);
+      if (
+        p &&
+        p.side === mySide &&
+        p.state !== 'moving' &&
+        p.state !== 'swapping' &&
+        !(p.parryRemaining > 0)
+      ) {
+        const ok = this.dispatchCommand({ kind: 'PARRY', slotIndex: slot, pieceId: p.id });
+        if (ok) {
+          this.clearSelection();
+          return true;
+        }
+      }
+      return false;
+    }
+
+    if (cardId === 'cinder') {
+      const c = clampCinderOrigin(sq.col, sq.row);
+      const ok = this.dispatchCommand({ kind: 'CINDER', slotIndex: slot, col: c.col, row: c.row });
+      if (ok) {
+        this.clearSelection();
+        return true;
+      }
+      return false;
+    }
+
     if (cardId === 'swap') {
       const p = getPieceAt(sq, this.engine.pieces);
       if (p && p.side === mySide) {
@@ -706,6 +760,7 @@ export class BoardRenderer {
     const pieces = rf ? rf.pieces : eng.pieces;
     const freezeZones = rf ? rf.freezeZones : eng.freezeZones;
     const barricades = rf ? (rf.barricades || []) : (eng.barricades || []);
+    const cinderStrikes = rf ? (rf.cinderStrikes || []) : (eng.cinderStrikes || []);
     const rune = rf ? rf.elixirRune : eng.elixirRune;
     const phase = rf ? rf.phase : eng.phase;
     const elapsed = rf ? rf.t : eng.elapsed;
@@ -748,12 +803,14 @@ export class BoardRenderer {
     this.renderElixirRune(rune, elapsed, boilId);
     this.renderHighlights(pieces, lastMove, checks, mySide);
     this.renderFreezes(freezeZones, mySide, boilId);
+    this.renderCinderStrikes(cinderStrikes, mySide, elapsed, boilId);
     this.renderBarricades(barricades, boilId);
     this.renderEnemyThreatPeek(pieces, freezeZones, barricades, mySide, Boolean(rf));
     this.renderTargetsAndPreviews(eng, pieces, freezeZones, barricades, mySide, Boolean(rf), boilId);
     this.renderArrows(pieces, checks, mySide, boilId);
     this.renderPieces(pieces, freezeZones, checks, whiteHp, blackHp, phase, eng.defeatedSide);
     this.renderOnboardingHint(pieces, phase, elapsed, Boolean(rf));
+    this.renderTutorialGuide(elapsed, boilId);
     this.renderDragGhost(eng, pieces, freezeZones, barricades, mySide, Boolean(rf));
     this.renderBadges(rf ? [] : eng.floatingBadges, elapsed);
   }
@@ -901,6 +958,56 @@ export class BoardRenderer {
       `);
     }
     this.layers.freezes.innerHTML = parts.join('');
+  }
+
+  renderCinderStrikes(cinderStrikes, mySide, elapsed, boilId) {
+    const g = this.layers.cinders;
+    if (!cinderStrikes || cinderStrikes.length === 0) {
+      g.innerHTML = '';
+      return;
+    }
+
+    const parts = [];
+    const pulse = 0.5 + 0.5 * Math.sin(elapsed * 26);
+
+    for (const s of cinderStrikes) {
+      const dur = s.duration || 0.65;
+      const pct = Math.max(0, Math.min(1, s.remaining / dur));
+      const urgency = 1 - pct;
+      const a = this.sqToSvg(s.col, s.row);
+      const b = this.sqToSvg(s.col + 2, s.row);
+      const x = Math.min(a.x, b.x);
+      const y = a.y;
+      const w = 3 * TILE;
+      const h = TILE;
+
+      const isFriendly = s.owner === mySide;
+      const fillColor = isFriendly ? '#eb4c22' : '#d92323';
+      const borderColor = isFriendly ? '#ff742e' : '#ff3b2f';
+      const fillOp = (0.2 + urgency * 0.22 + pulse * 0.14).toFixed(2);
+      const barW = Math.max(0, (w - 26) * pct);
+
+      parts.push(`
+        <g filter="${boilId}">
+          <rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" rx="6"
+            fill="${fillColor}" fill-opacity="${fillOp}"/>
+          <rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" rx="6"
+            fill="url(#cinder-hatch)" stroke="${borderColor}" stroke-width="${(3.4 + pulse * 1.2).toFixed(1)}"/>
+          <rect x="${x + 6}" y="${y + 6}" width="${w - 12}" height="${h - 12}" rx="4"
+            fill="none" stroke="#ffd07a" stroke-width="1.6" stroke-dasharray="10 6" opacity="${(0.55 + pulse * 0.35).toFixed(2)}"/>
+          <line x1="${x + TILE}" y1="${y + 6}" x2="${x + TILE}" y2="${y + h - 14}"
+            stroke="${borderColor}" stroke-width="1.6" opacity="0.5"/>
+          <line x1="${x + 2 * TILE}" y1="${y + 6}" x2="${x + 2 * TILE}" y2="${y + h - 14}"
+            stroke="${borderColor}" stroke-width="1.6" opacity="0.5"/>
+          <rect x="${x + 12}" y="${y + h - 11}" width="${w - 24}" height="6" rx="3"
+            fill="#1b110f" stroke="${borderColor}" stroke-width="1"/>
+          <rect x="${x + 13}" y="${y + h - 10}" width="${barW.toFixed(1)}" height="4" rx="2"
+            fill="#ffc159"/>
+        </g>
+      `);
+    }
+
+    g.innerHTML = parts.join('');
   }
 
   renderBarricades(barricades, boilId) {
@@ -1130,6 +1237,80 @@ export class BoardRenderer {
         }
       }
 
+      if (cardId === 'parry') {
+        for (const p of pieces) {
+          if (
+            p.side !== mySide ||
+            p.state === 'moving' ||
+            p.state === 'swapping' ||
+            p.parryRemaining > 0
+          ) {
+            continue;
+          }
+          const { x, y } = this.sqToSvg(p.square.col, p.square.row);
+          const cx = x + 50;
+          const cy = y + 50;
+          const hovered = this.hoverSquare && sqEq(p.square, this.hoverSquare);
+          const showCue = hovered || this.isTouchPointer;
+          const labelY = y < 18 ? y + 4 : y - 10;
+          parts.push(`
+            <circle cx="${cx}" cy="${cy}" r="${hovered ? 44 : 41}"
+              fill="rgba(245,197,66,${hovered ? 0.28 : 0.13})"
+              stroke="${hovered ? '#ffe074' : '#f5c542'}"
+              stroke-width="${hovered ? 4.2 : 2.8}"
+              stroke-dasharray="${hovered ? '' : '10 5'}" filter="${boilId}"/>
+            <circle cx="${cx}" cy="${cy}" r="35" fill="none"
+              stroke="#fff4c2" stroke-width="1.4" opacity="${hovered ? 0.85 : 0.45}"/>
+            ${
+              showCue
+                ? `<rect x="${x + 14}" y="${labelY}" width="72" height="20" rx="4" fill="#2b210e" stroke="#f5c542" stroke-width="1.6"/>
+                   <text x="${cx}" y="${labelY + 14}" text-anchor="middle" fill="#fff0b3" font-family="Inter, sans-serif" font-weight="800" font-size="11">WARD 1.0s</text>`
+                : ''
+            }
+          `);
+        }
+      }
+
+      if (cardId === 'cinder' && this.hoverSquare) {
+        const c = clampCinderOrigin(this.hoverSquare.col, this.hoverSquare.row);
+        const a = this.sqToSvg(c.col, c.row);
+        const b = this.sqToSvg(c.col + 2, c.row);
+        const x = Math.min(a.x, b.x);
+        const y = a.y;
+        const w = 3 * TILE;
+        const h = TILE;
+
+        const hitCount = pieces.filter(
+          (p) =>
+            p.side !== mySide &&
+            p.square.row === c.row &&
+            p.square.col >= c.col &&
+            p.square.col <= c.col + 2
+        ).length;
+
+        parts.push(`
+          <g filter="${boilId}">
+            <rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" rx="7"
+              fill="rgba(232,68,36,0.24)"/>
+            <rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" rx="7"
+              fill="url(#cinder-crosshatch)"
+              stroke="#ff6a2b" stroke-width="4" stroke-dasharray="12 6"/>
+            <rect x="${x + 6}" y="${y + 6}" width="${w - 12}" height="${h - 12}" rx="4"
+              fill="none" stroke="#ffb36b" stroke-width="1.5" opacity="0.72"/>
+            <line x1="${x + TILE}" y1="${y + 8}" x2="${x + TILE}" y2="${y + h - 8}"
+              stroke="rgba(255,140,72,0.48)" stroke-width="1.8" stroke-dasharray="5 4"/>
+            <line x1="${x + 2 * TILE}" y1="${y + 8}" x2="${x + 2 * TILE}" y2="${y + h - 8}"
+              stroke="rgba(255,140,72,0.48)" stroke-width="1.8" stroke-dasharray="5 4"/>
+          </g>
+          ${
+            hitCount > 0
+              ? `<rect x="${x + w / 2 - 44}" y="${y + 8}" width="88" height="22" rx="4" fill="#2d120c" stroke="#ff6a2b" stroke-width="1.6"/>
+                 <text x="${x + w / 2}" y="${y + 23}" text-anchor="middle" fill="#ffd8bd" font-family="Inter, sans-serif" font-weight="800" font-size="11">${hitCount} IN WAVE</text>`
+              : ''
+          }
+        `);
+      }
+
       if (cardId === 'promote') {
         for (const p of pieces) {
           if (p.side !== mySide || p.type === 'K') continue;
@@ -1321,8 +1502,9 @@ export class BoardRenderer {
       const inCheck = p.type === 'K' && checkedKingSides.has(p.side);
       const hurt = p.hurtFlash > 0 || isDefeatedKing;
       const frozen = isFrozenForSide(p.square, p.side, freezeZones);
+      const parryActive = Boolean(p.parryRemaining > 0);
 
-      const artKey = `${p.type}|${p.side}|${p.gilded}|${p.hasCrownShield}|${
+      const artKey = `${p.type}|${p.side}|${p.gilded}|${p.hasCrownShield}|${parryActive}|${
         hpRatio <= 0.3 ? 'c' : hpRatio <= 0.5 ? 'h' : 'f'
       }|${inCheck}|${hurt}`;
       if (node.dataset.artKey !== artKey) {
@@ -1334,6 +1516,7 @@ export class BoardRenderer {
             hurt,
             gilded: p.gilded,
             hasCrownShield: p.hasCrownShield,
+            parryActive,
           })}</g>
           <g class="piece-ring"></g>
         `;
@@ -1440,6 +1623,7 @@ export class BoardRenderer {
     const g = this.layers.onboardingHint;
     if (
       !this.showFirstMoveHint ||
+      this.engine.tutorialActive ||
       isReplay ||
       this.readOnly ||
       this.perspective !== 'white' ||
@@ -1476,6 +1660,87 @@ export class BoardRenderer {
     `;
   }
 
+  /** Interactive 3-step tutorial golden target highlights & hand-inked guide arrow. */
+  renderTutorialGuide(elapsed, boilId) {
+    const g = this.layers.tutorialGuide;
+    if (!this.engine.tutorialActive || this.replayOverride) {
+      g.innerHTML = '';
+      return;
+    }
+
+    const step = TUTORIAL_STEPS[this.engine.tutorialStep];
+    if (!step) {
+      g.innerHTML = '';
+      return;
+    }
+
+    const parts = [];
+    const pulse = 0.5 + 0.5 * Math.sin(elapsed * 5.2);
+    const ringR = 39 + Math.sin(elapsed * 5.2) * 3.5;
+    const dashOff = -((elapsed * 38) % 24);
+
+    if (step.highlightFrom) {
+      const from = this.sqToSvg(step.highlightFrom.col, step.highlightFrom.row);
+      parts.push(`
+        <g filter="${boilId}">
+          <rect x="${from.x + 5}" y="${from.y + 5}" width="${TILE - 10}" height="${TILE - 10}" rx="8"
+            fill="rgba(245,197,66,0.16)" stroke="#f5c542" stroke-width="2.6" stroke-dasharray="8 5"
+            opacity="${(0.62 + pulse * 0.28).toFixed(2)}"/>
+          <circle cx="${from.x + 50}" cy="${from.y + 50}" r="42" fill="none"
+            stroke="#ffe896" stroke-width="1.8" opacity="${(0.35 + pulse * 0.25).toFixed(2)}"/>
+        </g>
+      `);
+    }
+
+    if (step.highlightTo) {
+      const to = this.sqToSvg(step.highlightTo.col, step.highlightTo.row);
+      const tcx = to.x + 50;
+      const tcy = to.y + 50;
+      parts.push(`
+        <g filter="${boilId}">
+          <rect x="${to.x + 3}" y="${to.y + 3}" width="${TILE - 6}" height="${TILE - 6}" rx="9"
+            fill="rgba(245,197,66,${(0.18 + pulse * 0.16).toFixed(2)})"
+            stroke="#f5c542" stroke-width="4.5" opacity="${(0.84 + pulse * 0.16).toFixed(2)}"/>
+          <rect x="${to.x + 7}" y="${to.y + 7}" width="${TILE - 14}" height="${TILE - 14}" rx="6"
+            fill="none" stroke="#fff3be" stroke-width="1.8" stroke-dasharray="9 6"
+            stroke-dashoffset="${dashOff.toFixed(1)}" opacity="0.9"/>
+          <circle cx="${tcx}" cy="${tcy}" r="${ringR.toFixed(1)}" fill="none"
+            stroke="#ffe074" stroke-width="3.6" opacity="${(0.55 + pulse * 0.4).toFixed(2)}"/>
+        </g>
+      `);
+    }
+
+    if (step.highlightFrom && step.highlightTo) {
+      const from = this.sqToSvg(step.highlightFrom.col, step.highlightFrom.row);
+      const to = this.sqToSvg(step.highlightTo.col, step.highlightTo.row);
+      const fx = from.x + 50;
+      const fy = from.y + 50;
+      const tx = to.x + 50;
+      const ty = to.y + 50;
+      const dx = tx - fx;
+      const dy = ty - fy;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len;
+      const uy = dy / len;
+      const sx = fx + ux * 16;
+      const sy = fy + uy * 16;
+      const ex = tx - ux * 16;
+      const ey = ty - uy * 16;
+
+      parts.push(`
+        <g filter="${boilId}" opacity="${(0.82 + pulse * 0.16).toFixed(2)}">
+          <line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}"
+            stroke="#1b1917" stroke-width="12" stroke-linecap="round" opacity="0.45"/>
+          <line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}"
+            stroke="#f5c542" stroke-width="7.5" stroke-dasharray="15 9" stroke-dashoffset="${dashOff.toFixed(1)}"
+            stroke-linecap="round" marker-end="url(#tutorial-arrow-head)"/>
+        </g>
+      `);
+    }
+
+    g.innerHTML = parts.join('');
+  }
+
   renderDragGhost(eng, pieces, freezeZones, barricades, mySide, isReplay) {
     const g = this.layers.dragGhost;
     if (isReplay || this.readOnly || !this.dragMode || !this.dragMoved) {
@@ -1503,6 +1768,7 @@ export class BoardRenderer {
         )}) scale(${(1.12 * snapBoost).toFixed(3)}) translate(-50, -52)">${renderPieceInner(p.type, p.side, {
           gilded: p.gilded,
           hasCrownShield: p.hasCrownShield,
+          parryActive: Boolean(p.parryRemaining > 0),
         })}</g>`;
         return;
       }

@@ -11,6 +11,7 @@ export class VfxCanvas {
     this.particles = [];
     this.shards = [];
     this.rings = [];
+    this.starbursts = [];
     this.popups = [];
     this.shakeTime = 0;
     this.shakeAmp = 0;
@@ -333,9 +334,133 @@ export class VfxCanvas {
         this.triggerShake(4.2, 0.22);
         break;
 
+      case 'PARRY_CAST': {
+        const sq = ev.at || ev.square;
+        if (!sq) break;
+        const c = this.sqCenter(sq);
+        this.spawnRing(c.x, c.y, c.tile * 0.78, '#f5c542', 0.36);
+        this.spawnRing(c.x, c.y, c.tile * 0.5, '#fff6cc', 0.24);
+        this.spawnBurst(c.x, c.y, 10, '#f5c542', '#fff7d4', 110);
+        break;
+      }
+
+      case 'PARRY_SUCCESS': {
+        const sq = ev.at || ev.square;
+        if (!sq) break;
+        const c = this.sqCenter(sq);
+        // Huge white-gold starburst + twin rings + 24 golden spark particles + amp 7 shake + 'PARRY! +2' popup
+        this.spawnStarburst(c.x, c.y, c.tile * 1.35, 0.46);
+        this.spawnRing(c.x, c.y, c.tile * 1.18, '#fff7cc', 0.44);
+        this.spawnRing(c.x, c.y, c.tile * 0.86, '#f5c542', 0.34);
+        this.spawnBurst(c.x, c.y, 24, '#f5c542', '#ffffff', 240);
+        for (let i = 0; i < 6; i++) {
+          const ang = (Math.PI * 2 * i) / 6 + (Math.random() - 0.5) * 0.25;
+          const spd = 115 + Math.random() * 110;
+          this.shards.push({
+            x: c.x,
+            y: c.y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 35,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 16,
+            size: 4.5 + Math.random() * 3.5,
+            color: i % 2 === 0 ? '#fff7d1' : '#f5c542',
+            life: 0,
+            maxLife: 0.5,
+          });
+        }
+        this.popups.push({
+          x: c.x,
+          y: c.y - c.tile * 0.24,
+          text: 'PARRY! +2',
+          color: '#fff8d1',
+          stroke: '#7a4d04',
+          life: 0,
+          maxLife: 0.92,
+          size: 23,
+        });
+        this.triggerShake(7, 0.28);
+        break;
+      }
+
+      case 'CINDER_CAST': {
+        const tiles = this.getCinderTiles(ev);
+        for (const sq of tiles) {
+          const c = this.sqCenter(sq);
+          this.spawnRing(c.x, c.y, c.tile * 0.52, 'rgba(214,85,54,0.72)', 0.42);
+          for (let i = 0; i < 6; i++) {
+            this.particles.push({
+              x: c.x + (Math.random() - 0.5) * c.tile * 0.72,
+              y: c.y + (Math.random() - 0.5) * c.tile * 0.55,
+              vx: (Math.random() - 0.5) * 26,
+              vy: -(24 + Math.random() * 38),
+              r: 1.9 + Math.random() * 2.1,
+              color: i % 3 === 0 ? '#ffd770' : i % 2 === 0 ? '#ff8b38' : '#d65536',
+              life: 0,
+              maxLife: 0.42 + Math.random() * 0.26,
+            });
+          }
+        }
+        break;
+      }
+
+      case 'CINDER_BLAST': {
+        const tiles = this.getCinderTiles(ev);
+        for (const sq of tiles) {
+          const c = this.sqCenter(sq);
+          this.spawnBurst(c.x, c.y, 16, '#d65536', '#ffb838', 215);
+          this.spawnBurst(c.x, c.y, 6, '#fff0b3', '#ff6e2b', 135);
+          this.spawnRing(c.x, c.y, c.tile * 0.88, '#d65536', 0.42);
+          this.spawnRing(c.x, c.y, c.tile * 0.62, '#ff9c38', 0.3);
+          this.spawnRing(c.x, c.y, c.tile * 0.46, 'rgba(28,20,16,0.68)', 0.48);
+          for (let i = 0; i < 4; i++) {
+            const ang = (Math.PI * 2 * i) / 4 + (Math.random() - 0.5) * 0.6;
+            const spd = 85 + Math.random() * 115;
+            this.shards.push({
+              x: c.x,
+              y: c.y,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd - 50,
+              rot: Math.random() * Math.PI * 2,
+              vrot: (Math.random() - 0.5) * 15,
+              size: 4 + Math.random() * 4,
+              color: i % 2 === 0 ? '#d65536' : '#ffb838',
+              life: 0,
+              maxLife: 0.48,
+            });
+          }
+        }
+        this.triggerShake(8, 0.3);
+        break;
+      }
+
       default:
         break;
     }
+  }
+
+  getCinderTiles(ev) {
+    if (Array.isArray(ev.tiles) && ev.tiles.length > 0) return ev.tiles;
+    const baseCol = typeof ev.col === 'number' ? ev.col : ev.at?.col;
+    const baseRow = typeof ev.row === 'number' ? ev.row : ev.at?.row;
+    if (typeof baseCol !== 'number' || typeof baseRow !== 'number') return [];
+    const tiles = [];
+    for (let dc = 0; dc < 3; dc++) {
+      const col = baseCol + dc;
+      if (col >= 0 && col < COLS) tiles.push({ col, row: baseRow });
+    }
+    return tiles;
+  }
+
+  spawnStarburst(x, y, maxR, maxLife = 0.46) {
+    this.starbursts.push({
+      x,
+      y,
+      maxR,
+      rot: (Math.random() - 0.5) * 0.3,
+      life: 0,
+      maxLife,
+    });
   }
 
   spawnBurst(x, y, count, colorA, colorB, speed) {
@@ -459,6 +584,66 @@ export class VfxCanvas {
       ctx.lineTo(-s.size * 0.7, s.size * 0.5);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Radiant white-gold Parry starbursts
+    for (let i = this.starbursts.length - 1; i >= 0; i--) {
+      const sb = this.starbursts[i];
+      sb.life += dt;
+      if (sb.life >= sb.maxLife) {
+        this.starbursts.splice(i, 1);
+        continue;
+      }
+      const t = sb.life / sb.maxLife;
+      const easeOut = 1 - Math.pow(1 - t, 3);
+      const outerR = sb.maxR * (0.28 + 0.72 * easeOut);
+      const innerR = outerR * (0.22 + 0.16 * (1 - t));
+      const spikes = 10;
+
+      ctx.save();
+      ctx.translate(sb.x, sb.y);
+      ctx.rotate(sb.rot + t * 0.55);
+      ctx.globalAlpha = t < 0.25 ? 1 : Math.max(0, 1 - (t - 0.25) / 0.75);
+
+      // Soft warm glow core
+      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, outerR * 0.85);
+      grad.addColorStop(0, 'rgba(255, 253, 232, 0.92)');
+      grad.addColorStop(0.45, 'rgba(245, 197, 66, 0.55)');
+      grad.addColorStop(1, 'rgba(245, 197, 66, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, outerR * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crisp 10-point alternating golden-white starburst polygon
+      ctx.beginPath();
+      for (let k = 0; k < spikes * 2; k++) {
+        const ang = (Math.PI * k) / spikes;
+        const r = k % 2 === 0 ? (k % 4 === 0 ? outerR : outerR * 0.72) : innerR;
+        const px = Math.cos(ang) * r;
+        const py = Math.sin(ang) * r;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = '#fff9de';
+      ctx.strokeStyle = '#f5c542';
+      ctx.lineWidth = Math.max(1.4, 3.2 * (1 - t));
+      ctx.lineJoin = 'round';
+      ctx.fill();
+      ctx.stroke();
+
+      // Cardinal bright lens-cross rays
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(1.2, 3.6 * (1 - t));
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-outerR * 1.08, 0);
+      ctx.lineTo(outerR * 1.08, 0);
+      ctx.moveTo(0, -outerR * 1.08);
+      ctx.lineTo(0, outerR * 1.08);
       ctx.stroke();
       ctx.restore();
     }

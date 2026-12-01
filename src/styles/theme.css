@@ -33,6 +33,8 @@
 
   --frost: #5cb8e4;
   --swap: #9378e6;
+  --parry: #f5c542;
+  --cinder: #e05a33;
 
   --badge-brilliant: #1bada6;
   --badge-great: #5c8bb0;
@@ -76,6 +78,20 @@
   --sq-light: #e5e3dc;
   --sq-hi-dark: #a5b47a;
   --sq-hi-light: #dfdf9f;
+}
+
+[data-board-theme='parchment'] {
+  --sq-dark: #c5ad86;
+  --sq-light: #f3e6cc;
+  --sq-hi-dark: #d9b84a;
+  --sq-hi-light: #f7e188;
+}
+
+[data-board-theme='obsidian'] {
+  --sq-dark: #322b38;
+  --sq-light: #52485c;
+  --sq-hi-dark: #8f6b24;
+  --sq-hi-light: #b88e36;
 }
 
 *,

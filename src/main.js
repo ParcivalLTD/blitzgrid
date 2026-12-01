@@ -3,28 +3,46 @@ import { BotAI } from './engine/BotAI.js';
 import { getBotById } from './engine/constants.js';
 import { getTodayDateKey, getPuzzleById } from './engine/puzzles.js';
 import { SoundEngine } from './audio/SoundEngine.js';
+import { setActivePieceSkin } from './art/pieces.js';
 import { VfxCanvas } from './ui/VfxCanvas.js';
 import { BoardRenderer } from './ui/BoardRenderer.js';
 import { HudController } from './ui/HudController.js';
 import { MultiplayerClient } from './net/MultiplayerClient.js';
-import { applyMatchOutcome, fetchLeaderboard, loadProfile, saveProfile, submitScore } from './state/persistence.js';
+import { NativeBridge } from './native/bridge.js';
+import { buyShopItem, claimQuestReward, unlockProPack } from './state/progression.js';
+import {
+  applyMatchOutcome,
+  deleteAccountData,
+  ensurePlayerAuth,
+  fetchLeaderboard,
+  loadProfile,
+  reportHandle,
+  saveMatchReplay,
+  saveProfile,
+  setActiveDeckSlot,
+  submitScore,
+  syncCloudProfile,
+  updateDeckSlot,
+} from './state/persistence.js';
 
 let profile = loadProfile();
 document.documentElement.setAttribute('data-board-theme', profile.theme);
+setActivePieceSkin(profile.pieceSkin || 'classic');
 
-// Register installable PWA Service Worker
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+// Register installable PWA Service Worker (web only)
+if ('serviceWorker' in navigator && location.protocol !== 'file:' && !NativeBridge.isNative()) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
 const engine = new GameEngine(profile.selectedBot, profile.elo, profile.customDeck);
 const botAI = new BotAI();
 const sound = new SoundEngine(profile.muted);
+sound.setMusicEnabled(profile.musicEnabled !== false);
+sound.setHapticsEnabled(profile.hapticsEnabled !== false);
 
 const boardSvg = document.getElementById('board-svg');
 const vfxCanvasEl = document.getElementById('vfx-canvas');
 const boardFrameEl = document.getElementById('board-frame');
-
 const vfx = new VfxCanvas(vfxCanvasEl, boardFrameEl);
 
 let hud = null;
@@ -57,7 +75,6 @@ const mp = new MultiplayerClient({
     if (hud) hud.exitReplay();
 
     if (side === 'white') {
-      // Host runs authoritative simulation & immediately broadcasts initial state
       engine.setCustomDeck(profile.customDeck);
       engine.startMatch({
         mode,
@@ -67,7 +84,6 @@ const mp = new MultiplayerClient({
       });
       mp.sendState(engine.exportNetState());
     } else {
-      // Guest flips to Black and awaits Host snapshots
       engine.startMatch({
         mode,
         isMultiplayer: true,
@@ -79,6 +95,15 @@ const mp = new MultiplayerClient({
       hud.syncRailView();
       hud.update();
     }
+  },
+  onQueueBotFallback: ({ mode, botId }) => {
+    if (hud) hud.setDrawerOpen(false);
+    startSoloMatch(mode || 'blitz', null, botId || profile.selectedBot);
+  },
+  onEmote: ({ emoteId, side }) => {
+    const isOpp = side !== board.perspective;
+    if (hud) hud.showEmoteBubble(isOpp ? 'opp' : 'you', emoteId);
+    if (!profile.emotesMuted) sound.playEmote();
   },
   onWatchJoined: (msg) => {
     matchRecorded = true;
@@ -92,9 +117,7 @@ const mp = new MultiplayerClient({
       isMultiplayer: true,
       isRemoteGuest: true,
     });
-    if (msg.state) {
-      engine.applyNetState(msg.state);
-    }
+    if (msg.state) engine.applyNetState(msg.state);
     if (hud) {
       hud.setDrawerOpen(false);
       hud.syncRailView();
@@ -112,9 +135,7 @@ const mp = new MultiplayerClient({
       isMultiplayer: true,
       isRemoteGuest: msg.side === 'black',
     });
-    if (msg.state) {
-      engine.applyNetState(msg.state);
-    }
+    if (msg.state) engine.applyNetState(msg.state);
     if (hud) {
       hud.syncRailView();
       hud.update();
@@ -156,7 +177,6 @@ const mp = new MultiplayerClient({
     vfx.handleEvent(ev);
   },
   onRemoteCmd: (cmd) => {
-    // Host executes Guest (black) commands authoritatively
     if (mp.side !== 'white' || !engine.isMultiplayer) return;
     executeEngineCommand('black', cmd);
     mp.sendState(engine.exportNetState());
@@ -198,6 +218,10 @@ function executeEngineCommand(side, cmd) {
       return engine.playHasteCard(side, cmd.slotIndex, cmd.pieceId);
     case 'WALL':
       return engine.playWallCard(side, cmd.slotIndex, cmd.targetSquare);
+    case 'PARRY':
+      return engine.playParryCard(side, cmd.slotIndex, cmd.pieceId);
+    case 'CINDER':
+      return engine.playCinderCard(side, cmd.slotIndex, cmd.col, cmd.row);
     case 'RESIGN':
       engine.resign(side);
       return true;
@@ -211,7 +235,7 @@ const board = new BoardRenderer(boardSvg, engine, {
     if (hud) hud.renderHand(engine);
   },
   onTileSnap: () => {
-    sound.haptic(6);
+    sound.haptic('light');
   },
   onFirstInteraction: () => {
     if (!profile.seenHint) {
@@ -236,20 +260,51 @@ const board = new BoardRenderer(boardSvg, engine, {
 function recordMatchOutcome() {
   if (matchRecorded || !engine.result || mp.spectating) return;
   matchRecorded = true;
+  const r = engine.result;
+
+  if (r.mode === 'tutorial') {
+    profile = {
+      ...profile,
+      tutorialDone: true,
+      coins: (profile.coins || 0) + 50,
+    };
+    saveProfile(profile);
+    if (hud) hud.setProfile(profile);
+    syncCloudProfile(profile);
+    return;
+  }
+
   const oppName = engine.isMultiplayer
     ? mp.opponent?.name || '1v1 Opponent'
     : getBotById(engine.botId).name;
+
   profile = applyMatchOutcome(profile, {
     opponentName: oppName,
     botId: engine.isMultiplayer ? null : engine.botId,
     mySide: board.perspective,
-    result: engine.result,
+    result: r,
   });
+
+  // Archive compact replay automatically
+  if (engine.replayFrames && engine.replayFrames.length >= 2) {
+    const iWon = r.winner === board.perspective;
+    const myStats = (r.statsBySide && r.statsBySide[board.perspective]) || r.stats || {};
+    profile = saveMatchReplay(profile, {
+      opponent: oppName,
+      mode: r.mode,
+      outcome: iWon ? 'W' : r.winner === 'draw' ? 'D' : 'L',
+      eloDelta: board.perspective === 'white' ? r.eloDelta : -r.eloDelta,
+      mySide: board.perspective,
+      brilliant: myStats.brilliant || 0,
+      bestTrade: myStats.bestTrade || 0,
+      frames: engine.replayFrames,
+    });
+  }
+
   engine.setPlayerElo(profile.elo);
   if (hud) hud.setProfile(profile);
+  syncCloudProfile(profile);
 
-  // Sync Daily Challenge clear time or updated ELO to SQLite leaderboard
-  const r = engine.result;
   if (r.mode === 'puzzle' && r.winner === 'white' && r.puzzleId && r.puzzleId.startsWith('daily_')) {
     const puz = getPuzzleById(r.puzzleId);
     const clearSec = Math.max(0.5, Number((puz.durationSec - engine.timeRemaining).toFixed(1)));
@@ -259,6 +314,7 @@ function recordMatchOutcome() {
       handle: profile.handle || 'Player',
       clearSec,
       brilliant: r.stats?.brilliant || 0,
+      token: profile.playerToken,
     });
   } else if (r.mode !== 'puzzle') {
     submitScore({
@@ -267,6 +323,7 @@ function recordMatchOutcome() {
       elo: profile.elo,
       wins: profile.wins,
       games: profile.games,
+      token: profile.playerToken,
     });
   }
 }
@@ -291,7 +348,7 @@ engine.onEvent((ev) => {
   }
 });
 
-function startSoloMatch(mode = 'blitz', puzzleId = null) {
+function startSoloMatch(mode = 'blitz', puzzleId = null, overrideBotId = null) {
   sound.unlock();
   if (mp.status === 'connected' || mp.status === 'waiting' || mp.status === 'watching' || mp.inQueue) {
     mp.leaveRoom();
@@ -304,12 +361,62 @@ function startSoloMatch(mode = 'blitz', puzzleId = null) {
   botAI.reset();
   engine.setCustomDeck(profile.customDeck);
   engine.startMatch({
-    botId: profile.selectedBot,
+    botId: overrideBotId || profile.selectedBot,
     mode,
     puzzleId,
     isMultiplayer: false,
     isRemoteGuest: false,
   });
+  if (hud) hud.update();
+}
+
+function startDraftMatch(playerDeck, opponentDeck) {
+  sound.unlock();
+  matchRecorded = false;
+  board.readOnly = false;
+  board.showFirstMoveHint = false;
+  setPerspective('white');
+  board.clearSelection();
+  botAI.reset();
+  engine.startMatch({
+    botId: profile.selectedBot,
+    mode: 'draft',
+    customWhiteDeck: playerDeck,
+    blackDeck: opponentDeck,
+    isMultiplayer: false,
+    isRemoteGuest: false,
+  });
+  if (hud) hud.update();
+}
+
+function startChaosMatch(chaosId) {
+  sound.unlock();
+  matchRecorded = false;
+  board.readOnly = false;
+  board.showFirstMoveHint = false;
+  setPerspective('white');
+  board.clearSelection();
+  botAI.reset();
+  engine.setCustomDeck(profile.customDeck);
+  engine.startMatch({
+    botId: profile.selectedBot,
+    mode: 'chaos',
+    chaosId,
+    isMultiplayer: false,
+    isRemoteGuest: false,
+  });
+  if (hud) hud.update();
+}
+
+function startTutorialMatch() {
+  sound.unlock();
+  matchRecorded = false;
+  board.readOnly = false;
+  board.showFirstMoveHint = false;
+  setPerspective('white');
+  board.clearSelection();
+  botAI.reset();
+  engine.startTutorial();
   if (hud) hud.update();
 }
 
@@ -320,15 +427,30 @@ async function refreshLeaderboard() {
 
 hud = new HudController(engine, board, mp, profile, {
   onStartSolo: startSoloMatch,
+  onStartDraftMatch: startDraftMatch,
+  onStartChaos: startChaosMatch,
+  onStartTutorial: startTutorialMatch,
+  onSkipTutorial: () => {
+    profile = { ...profile, tutorialDone: true };
+    saveProfile(profile);
+    engine.resetToIdle();
+    board.clearSelection();
+    hud.setProfile(profile);
+    hud.setTab('play');
+    hud.update();
+  },
+  onDraftPickSound: () => sound.playDraftPick(),
+  onSendEmote: (emoteId) => {
+    sound.playEmote();
+    if (engine.isMultiplayer) mp.sendEmote(emoteId);
+  },
   onResign: () => {
     if (mp.spectating) return;
     if (engine.isMultiplayer && mp.side === 'black') {
       mp.sendCmd({ kind: 'RESIGN' });
     } else {
       engine.resign(board.perspective);
-      if (engine.isMultiplayer && mp.side === 'white') {
-        mp.sendState(engine.exportNetState());
-      }
+      if (engine.isMultiplayer && mp.side === 'white') mp.sendState(engine.exportNetState());
     }
   },
   onTogglePause: () => {
@@ -360,18 +482,16 @@ hud = new HudController(engine, board, mp, profile, {
   },
   onJoinQueue: (mode) => {
     sound.unlock();
-    mp.joinQueue({ mode, elo: profile.elo, name: profile.handle || 'Player', deck: profile.customDeck });
+    mp.joinQueue({ mode, elo: profile.elo, name: profile.handle || 'Player', deck: profile.customDeck, playerToken: profile.playerToken });
   },
-  onLeaveQueue: () => {
-    mp.leaveQueue();
-  },
+  onLeaveQueue: () => mp.leaveQueue(),
   onCreateRoom: (mode) => {
     sound.unlock();
-    mp.createRoom({ mode, elo: profile.elo, name: profile.handle || 'Host', deck: profile.customDeck });
+    mp.createRoom({ mode, elo: profile.elo, name: profile.handle || 'Host', deck: profile.customDeck, playerToken: profile.playerToken });
   },
   onJoinRoom: (code) => {
     sound.unlock();
-    mp.joinRoom({ code, elo: profile.elo, name: profile.handle || 'Guest', deck: profile.customDeck });
+    mp.joinRoom({ code, elo: profile.elo, name: profile.handle || 'Guest', deck: profile.customDeck, playerToken: profile.playerToken });
   },
   onWatchRoom: (code) => {
     sound.unlock();
@@ -394,15 +514,22 @@ hud = new HudController(engine, board, mp, profile, {
     profile = { ...profile, handle: clean };
     saveProfile(profile);
     hud.setProfile(profile);
+    syncCloudProfile(profile);
   },
   onLoadLeaderboard: refreshLeaderboard,
+  onSelectDeckSlot: (slotIdx) => {
+    profile = setActiveDeckSlot(profile, slotIdx);
+    engine.setCustomDeck(profile.customDeck);
+    hud.setProfile(profile);
+  },
   onDeckDraftChange: (draftDeck) => {
-    profile = { ...profile, customDeck: draftDeck };
+    const idx = profile.activeDeckIndex || 0;
     if (draftDeck.length === 8) {
       const clean = validateDeck(draftDeck);
-      profile = { ...profile, customDeck: clean };
-      saveProfile(profile);
+      profile = updateDeckSlot(profile, idx, { cards: clean });
       engine.setCustomDeck(clean);
+    } else {
+      profile = { ...profile, customDeck: draftDeck };
     }
     hud.setProfile(profile);
   },
@@ -412,6 +539,59 @@ hud = new HudController(engine, board, mp, profile, {
     document.documentElement.setAttribute('data-board-theme', theme);
     hud.setProfile(profile);
   },
+  onEquipSkin: (skinId) => {
+    profile = { ...profile, pieceSkin: skinId };
+    saveProfile(profile);
+    setActivePieceSkin(skinId);
+    board.refreshPieceArt();
+    hud.setProfile(profile);
+  },
+  onBuyItem: (itemId) => {
+    profile = buyShopItem(profile, itemId);
+    saveProfile(profile);
+    sound.playQuestClaim();
+    hud.setProfile(profile);
+    syncCloudProfile(profile);
+  },
+  onClaimQuest: (questId) => {
+    profile = claimQuestReward(profile, questId);
+    saveProfile(profile);
+    sound.playQuestClaim();
+    hud.setProfile(profile);
+    syncCloudProfile(profile);
+  },
+  onUnlockPro: () => {
+    profile = unlockProPack(profile);
+    saveProfile(profile);
+    sound.playQuestClaim();
+    hud.setProfile(profile);
+    syncCloudProfile(profile);
+  },
+  onToggleSetting: (key) => {
+    profile = { ...profile, [key]: !profile[key] };
+    saveProfile(profile);
+    sound.setMusicEnabled(profile.musicEnabled !== false);
+    sound.setHapticsEnabled(profile.hapticsEnabled !== false);
+    hud.setProfile(profile);
+  },
+  onToggleReminder: async () => {
+    const next = !profile.dailyReminder;
+    await NativeBridge.scheduleDailyReminder(next);
+    profile = { ...profile, dailyReminder: next };
+    saveProfile(profile);
+    hud.setProfile(profile);
+  },
+  onDeleteAccount: async () => {
+    profile = await deleteAccountData(profile);
+    setActivePieceSkin(profile.pieceSkin || 'classic');
+    document.documentElement.setAttribute('data-board-theme', profile.theme);
+    board.refreshPieceArt();
+    engine.resetToIdle();
+    hud.setProfile(profile);
+    hud.setTab('play');
+    hud.update();
+  },
+  onReportHandle: (targetHandle) => reportHandle(profile.playerToken, targetHandle),
   onToggleMute: () => {
     profile = { ...profile, muted: !profile.muted };
     saveProfile(profile);
@@ -427,10 +607,14 @@ hud = new HudController(engine, board, mp, profile, {
   },
 });
 
-// Connect passively so live Online: N counter populates immediately
+// Mint signed player token quietly in background & connect passive WS presence
+ensurePlayerAuth(profile).then((authed) => {
+  profile = authed;
+  hud.setProfile(profile);
+});
 mp.connectPassive();
 
-// Deep links (?watch=XXXX for live spectating, ?room=XXXX for invite join) or 15s reconnect recovery
+// Deep links (?watch=XXXX or ?room=XXXX), reconnect recovery, or 30s FTUE Tutorial on first visit
 const qs = new URLSearchParams(location.search);
 const urlWatch = qs.get('watch');
 const urlRoom = qs.get('room');
@@ -439,15 +623,16 @@ if (urlWatch) {
   mp.watchRoom(urlWatch);
 } else if (urlRoom) {
   hud.setTab('multiplayer');
-  mp.joinRoom({ code: urlRoom, elo: profile.elo, name: profile.handle || 'Guest', deck: profile.customDeck });
+  mp.joinRoom({ code: urlRoom, elo: profile.elo, name: profile.handle || 'Guest', deck: profile.customDeck, playerToken: profile.playerToken });
 } else {
   const saved = mp.getSavedSession();
   if (saved) {
     mp.tryReconnect(saved.code, saved.token);
+  } else if (!profile.tutorialDone) {
+    startTutorialMatch();
   }
 }
 
-// Keyboard shortcuts: 1-4 select cards, Esc cancels, P pauses, R rematches, M mutes
 window.addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -456,6 +641,7 @@ window.addEventListener('keydown', (e) => {
   if (key === 'escape') {
     board.clearSelection();
     hud.setRulesOpen(false);
+    hud.setSettingsOpen(false);
     hud.setDrawerOpen(false);
     return;
   }
@@ -492,11 +678,14 @@ function frame(now) {
 
   if (hud.replayActive) {
     hud.tickReplay(dt);
+    sound.updateMusic('idle', false, false);
   } else if (engine.isRemoteGuest) {
     engine.tickGuestInterpolation(dt);
+    sound.updateMusic(engine.phase, engine.isLivePlay(), engine.paused);
   } else {
     engine.tick(dt);
     botAI.tick(engine, dt);
+    sound.updateMusic(engine.phase, engine.isLivePlay(), engine.paused);
 
     if (engine.isMultiplayer && mp.side === 'white' && engine.phase !== 'idle') {
       netSyncAccum += dt;

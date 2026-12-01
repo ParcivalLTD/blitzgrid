@@ -36,6 +36,10 @@ export const DEPLOY_INVULN = 0.2;
 export const PROMOTE_CHANNEL = 0.9;
 export const FREEZE_DURATION = 4.0;
 export const BARRICADE_DURATION = 6.0;
+export const PARRY_DURATION = 1.0;
+export const PARRY_REFUND = 2.0;
+export const CINDER_TELEGRAPH_SEC = 0.65;
+export const CINDER_KING_DAMAGE = 2;
 export const SWAP_DURATION = 0.16;
 export const RECOIL_DURATION = 0.16;
 
@@ -149,7 +153,45 @@ export const CARD_DEFS = {
     kind: 'spell',
     shortDesc: 'Sketches a 6s Stone Barricade (blocks sliders; 1 hit breaks it).',
   },
+  parry: {
+    id: 'parry',
+    name: 'Parry',
+    cost: 2,
+    kind: 'spell',
+    shortDesc: '1.0s golden ward on an ally/King. Blocks & punishes strikes (+2 Elixir).',
+  },
+  cinder: {
+    id: 'cinder',
+    name: 'Cinder',
+    cost: 4,
+    kind: 'spell',
+    shortDesc: '1x3 scorching ink wave (0.65s warning). Clears 1-HP foes & chips King (-2 HP).',
+  },
+  queen: {
+    id: 'queen',
+    name: 'Queen',
+    cost: 7,
+    kind: 'unit',
+    pieceType: 'Q',
+    shortDesc: 'Glass-cannon boss drop. Controls all 8 lines. 5 HP King strike.',
+  },
 };
+
+export const ALL_CARD_IDS = [
+  'pawn',
+  'pair',
+  'knight',
+  'bishop',
+  'rook',
+  'queen',
+  'haste',
+  'wall',
+  'parry',
+  'freeze',
+  'swap',
+  'promote',
+  'cinder',
+];
 
 export const BASE_DECK = [
   'pawn',
@@ -162,7 +204,22 @@ export const BASE_DECK = [
   'promote',
 ];
 
-export const BOARD_THEMES = ['green', 'walnut', 'slate', 'graphite'];
+export const DEFAULT_DECK_SLOTS = [
+  {
+    name: 'Balanced',
+    cards: ['pawn', 'pawn', 'knight', 'bishop', 'rook', 'freeze', 'swap', 'promote'],
+  },
+  {
+    name: 'Tempo Rush',
+    cards: ['pawn', 'pair', 'knight', 'knight', 'haste', 'parry', 'swap', 'cinder'],
+  },
+  {
+    name: 'Control',
+    cards: ['pawn', 'bishop', 'rook', 'queen', 'wall', 'freeze', 'parry', 'promote'],
+  },
+];
+
+export const BOARD_THEMES = ['green', 'walnut', 'slate', 'graphite', 'parchment', 'obsidian'];
 
 export const BOTS = [
   {
@@ -173,8 +230,8 @@ export const BOTS = [
     reactionSec: 1.75,
     aggression: 0.45,
     defense: 0.4,
-    spellBias: { freeze: 0.25, swap: 0.15, promote: 0.45 },
-    unitWeights: { pawn: 1.2, knight: 1.15, bishop: 0.85, rook: 0.8 },
+    spellBias: { freeze: 0.25, swap: 0.15, promote: 0.45, parry: 0.35, cinder: 0.45, haste: 0.35, wall: 0.3 },
+    unitWeights: { pawn: 1.2, pair: 1.25, knight: 1.15, bishop: 0.85, rook: 0.8, queen: 1.05 },
     tradeAwareness: 0.25,
     quips: {
       start: 'Warmup round. Go easy on my King.',
@@ -192,8 +249,8 @@ export const BOTS = [
     reactionSec: 1.3,
     aggression: 0.72,
     defense: 0.55,
-    spellBias: { freeze: 0.4, swap: 0.35, promote: 0.95 },
-    unitWeights: { pawn: 1.55, knight: 0.95, bishop: 0.9, rook: 0.85 },
+    spellBias: { freeze: 0.4, swap: 0.35, promote: 0.95, parry: 0.5, cinder: 0.65, haste: 0.72, wall: 0.45 },
+    unitWeights: { pawn: 1.55, pair: 1.6, knight: 0.95, bishop: 0.9, rook: 0.85, queen: 1.15 },
     tradeAwareness: 0.5,
     quips: {
       start: 'Hold the center line if you can.',
@@ -211,8 +268,8 @@ export const BOTS = [
     reactionSec: 1.0,
     aggression: 0.62,
     defense: 0.85,
-    spellBias: { freeze: 0.95, swap: 0.45, promote: 0.65 },
-    unitWeights: { pawn: 1.0, knight: 0.95, bishop: 1.25, rook: 1.35 },
+    spellBias: { freeze: 0.95, swap: 0.45, promote: 0.65, parry: 0.75, cinder: 0.78, haste: 0.55, wall: 0.9 },
+    unitWeights: { pawn: 1.0, pair: 1.05, knight: 0.95, bishop: 1.25, rook: 1.35, queen: 1.25 },
     tradeAwareness: 0.72,
     quips: {
       start: 'Keep your open files closed.',
@@ -230,8 +287,8 @@ export const BOTS = [
     reactionSec: 0.75,
     aggression: 0.82,
     defense: 0.78,
-    spellBias: { freeze: 0.65, swap: 0.95, promote: 0.75 },
-    unitWeights: { pawn: 1.0, knight: 1.45, bishop: 1.15, rook: 1.05 },
+    spellBias: { freeze: 0.65, swap: 0.95, promote: 0.75, parry: 0.85, cinder: 0.82, haste: 0.88, wall: 0.65 },
+    unitWeights: { pawn: 1.0, pair: 1.15, knight: 1.45, bishop: 1.15, rook: 1.05, queen: 1.2 },
     tradeAwareness: 0.85,
     quips: {
       start: 'Watch the L-squares and watch my King.',
@@ -249,8 +306,8 @@ export const BOTS = [
     reactionSec: 0.5,
     aggression: 0.92,
     defense: 0.96,
-    spellBias: { freeze: 0.88, swap: 0.85, promote: 0.92 },
-    unitWeights: { pawn: 1.1, knight: 1.2, bishop: 1.2, rook: 1.25 },
+    spellBias: { freeze: 0.88, swap: 0.85, promote: 0.92, parry: 0.96, cinder: 0.92, haste: 0.9, wall: 0.82 },
+    unitWeights: { pawn: 1.1, pair: 1.15, knight: 1.2, bishop: 1.2, rook: 1.25, queen: 1.3 },
     tradeAwareness: 0.98,
     quips: {
       start: 'Show me a brilliant move.',

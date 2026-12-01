@@ -2,11 +2,14 @@ import { CARD_DEFS, COLS, getBotById, PIECE_ELIXIR_VALUE, PIECE_KING_STRIKE, ROW
 import {
   doesPieceAttackSquare,
   findAllChecks,
+  getBarricadeAt,
   getLegalDropSquares,
   getLegalTargets,
+  getPawnPairSquares,
   getPieceAt,
   getPreviewAttackSquares,
   getRayPath,
+  isFrozenForSide,
   sqEq,
 } from './chessRules.js';
 
@@ -22,15 +25,20 @@ export class BotAI {
   }
 
   tick(engine, dt) {
-    if (engine.isMultiplayer || !engine.isLivePlay()) return;
+    if (engine.isMultiplayer || engine.tutorialActive || !engine.isLivePlay()) return;
 
     const bot = getBotById(engine.botId);
 
-    // High-ELO reflex layer (Tobi 1550 & GM Ink 1900): mid-slide dodging + recapture premoves!
-    if (bot.elo >= 1500) {
+    // Reflex layer: reactive Aegis Parry (all bots holding Parry) + high-ELO mid-slide dodging & premoves!
+    const canReflexParry =
+      engine.black &&
+      engine.black.hand.includes('parry') &&
+      engine.black.elixir >= CARD_DEFS.parry.cost;
+
+    if (bot.elo >= 1500 || canReflexParry) {
       this.reflexTimer -= dt;
       if (this.reflexTimer <= 0) {
-        this.reflexTimer = bot.elo >= 1800 ? 0.12 : 0.2;
+        this.reflexTimer = bot.elo >= 1800 ? 0.12 : bot.elo >= 1500 ? 0.2 : 0.3;
         if (this.tryReflexDodgeOrPremove(engine, bot)) {
           return;
         }
@@ -47,11 +55,45 @@ export class BotAI {
     this.takeBestAction(engine, bot);
   }
 
-  /** Detect incoming White sliders/leaps targeting our valuable pieces -> dodge mid-slide or queue recapture premove! */
+  /** Detect incoming White strikes/Cinders targeting our King or valuable pieces -> reactive Parry, sidestep dodge, or recapture premove! */
   tryReflexDodgeOrPremove(engine, bot) {
     const pieces = engine.pieces;
     const zones = engine.freezeZones;
     const barricades = engine.barricades || [];
+    const cinders = engine.cinderStrikes || [];
+    const black = engine.black;
+
+    const parrySlot = black.hand.indexOf('parry');
+    const canParry = parrySlot >= 0 && black.elixir >= CARD_DEFS.parry.cost;
+    const parryBias = (bot.spellBias && bot.spellBias.parry) || 0.65;
+    const parryChance = Math.min(0.95, (bot.elo >= 1800 ? 0.88 : bot.elo >= 1500 ? 0.72 : 0.48) * parryBias + 0.12);
+
+    // 0. Reactive Parry against an imminent White Cinder wave hitting our King or high-value piece
+    if (canParry && cinders.length > 0) {
+      for (let i = 0; i < cinders.length; i++) {
+        const c = cinders[i];
+        if (c.owner !== 'white' || c.remaining > 0.45) continue;
+        let bestVictim = null;
+        let bestVal = 0;
+        for (let j = 0; j < pieces.length; j++) {
+          const p = pieces[j];
+          if (p.side !== 'black' || p.parryRemaining > 0) continue;
+          if (p.state === 'moving' || p.state === 'swapping') continue;
+          if (p.square.row === c.row && p.square.col >= c.col && p.square.col <= c.col + 2) {
+            const val = p.type === 'K' ? 10 : PIECE_ELIXIR_VALUE[p.type];
+            if (val >= 3 && val > bestVal) {
+              bestVal = val;
+              bestVictim = p;
+            }
+          }
+        }
+        if (bestVictim && Math.random() < parryChance) {
+          if (engine.playParryCard('black', parrySlot, bestVictim.id)) {
+            return true;
+          }
+        }
+      }
+    }
 
     const incoming = pieces.filter((p) => p.side === 'white' && p.state === 'moving' && p.moveProgress < 0.78);
     if (incoming.length === 0) return false;
@@ -62,9 +104,24 @@ export class BotAI {
       if (!victim || victim.side !== 'black') continue;
 
       const victimVal = victim.type === 'K' ? 10 : PIECE_ELIXIR_VALUE[victim.type];
-      if (victimVal < 3) continue; // Don't panic-dodge a cheap Pawn
+      if (victimVal < 3) continue; // Don't panic-react for a cheap Pawn
 
-      // 1. If victim is ready -> sidestep off the attack ray (clutch mid-slide dodge!)
+      // 1. Reactive Aegis Parry on King or valuable piece under lunging attack!
+      if (
+        canParry &&
+        victim.parryRemaining <= 0 &&
+        victim.state !== 'moving' &&
+        victim.state !== 'swapping' &&
+        Math.random() < parryChance
+      ) {
+        if (engine.playParryCard('black', parrySlot, victim.id)) {
+          return true;
+        }
+      }
+
+      if (bot.elo < 1500) continue;
+
+      // 2. If victim is ready -> sidestep off the attack ray (clutch mid-slide dodge!)
       if (engine.isPieceReady(victim)) {
         const ray = attacker.moveIsJump ? [targetSq] : getRayPath(attacker.fromSquare, targetSq);
         const targets = getLegalTargets(victim, pieces, zones, false, barricades);
@@ -80,7 +137,7 @@ export class BotAI {
         }
       }
 
-      // 2. Otherwise queue a recapture premove on a cooling defender aimed at targetSq!
+      // 3. Otherwise queue a recapture premove on a cooling defender aimed at targetSq!
       if (bot.elo >= 1800) {
         for (const ally of pieces) {
           if (ally.side !== 'black' || ally.id === victim.id || ally.premove) continue;
@@ -101,6 +158,7 @@ export class BotAI {
     const pieces = engine.pieces;
     const zones = engine.freezeZones;
     const barricades = engine.barricades || [];
+    const cinders = engine.cinderStrikes || [];
     const black = engine.black;
     const rune = engine.elixirRune;
 
@@ -125,7 +183,7 @@ export class BotAI {
           score += threatsToBlackKing.length > 0 ? 72 * bot.defense : 26;
         }
 
-        // Grabbing the Center-Line +2 Elixir Rune!
+        // Grabbing the Center-Line Elixir Rune!
         if (rune && sqEq(t.square, rune.square)) {
           score += 42 * bot.aggression + (black.elixir < 7 ? 18 : 4);
         }
@@ -135,6 +193,9 @@ export class BotAI {
           score += 55 + dmg * 14 * bot.aggression;
           if (engine.white.kingHp <= dmg || engine.phase === 'sudden_death') {
             score += 200;
+          }
+          if (whiteKing.parryRemaining > 0 && bot.tradeAwareness >= 0.65) {
+            score -= 140 * bot.tradeAwareness;
           }
         }
 
@@ -147,6 +208,9 @@ export class BotAI {
             const myVal = PIECE_ELIXIR_VALUE[p.type];
             score += 32 + victimVal * 12;
 
+            if (victim.parryRemaining > 0 && bot.tradeAwareness >= 0.65) {
+              score -= 110 * bot.tradeAwareness;
+            }
             if (threatsToBlackKing.some((c) => c.pieceId === victim.id)) {
               score += 55 * bot.defense;
             }
@@ -179,6 +243,20 @@ export class BotAI {
           if (doesPieceAttackSquare(virtualPiece, whiteKing.square, pieces, zones, barricades)) {
             score += 24 * bot.aggression;
           }
+        }
+
+        // Avoid stepping onto an active White Cinder strike zone!
+        if (
+          bot.tradeAwareness >= 0.5 &&
+          cinders.some(
+            (c) =>
+              c.owner === 'white' &&
+              t.square.row === c.row &&
+              t.square.col >= c.col &&
+              t.square.col <= c.col + 2
+          )
+        ) {
+          score -= 48 * bot.tradeAwareness;
         }
 
         if (p.type !== 'K' && bot.tradeAwareness > 0.35) {
@@ -218,10 +296,12 @@ export class BotAI {
 
     black.hand.forEach((cardId, slotIdx) => {
       const def = CARD_DEFS[cardId];
-      if (black.elixir < def.cost) return;
+      if (!def || black.elixir < def.cost) return;
 
       if (def.kind === 'unit' && def.pieceType && dropSquares.length > 0) {
-        const unitWeight = bot.unitWeights[cardId] || 1;
+        const unitWeight =
+          (bot.unitWeights && bot.unitWeights[cardId]) ||
+          (cardId === 'pair' ? (bot.unitWeights && bot.unitWeights.pawn) || 1.15 : cardId === 'queen' ? 1.25 : 1);
         const sample = this.pickTopDropSquares(
           def.pieceType,
           dropSquares,
@@ -230,7 +310,8 @@ export class BotAI {
           whiteKing.square,
           blackKing.square,
           engine.phase === 'overtime' || engine.phase === 'sudden_death',
-          barricades
+          barricades,
+          Boolean(def.isPair)
         );
 
         for (const { sq, baseScore } of sample) {
@@ -245,7 +326,7 @@ export class BotAI {
       if (cardId === 'freeze') {
         const bestFreeze = this.findBestFreeze(pieces, whiteKing.square, blackKing.square);
         if (bestFreeze) {
-          const score = bestFreeze.value * bot.spellBias.freeze;
+          const score = bestFreeze.value * ((bot.spellBias && bot.spellBias.freeze) || 0.6);
           if (score > 20) {
             candidates.push({
               score,
@@ -255,10 +336,62 @@ export class BotAI {
         }
       }
 
+      if (cardId === 'cinder') {
+        const bestCinder = this.findBestCinder(pieces, whiteKing, blackKing.square, engine.white.kingHp, barricades);
+        if (bestCinder) {
+          const score = bestCinder.value * ((bot.spellBias && bot.spellBias.cinder) || 0.75);
+          if (score > 24) {
+            candidates.push({
+              score,
+              execute: () => engine.playCinderCard('black', slotIdx, bestCinder.col, bestCinder.row),
+            });
+          }
+        }
+      }
+
+      if (cardId === 'haste') {
+        const bestHaste = this.findBestHaste(pieces, zones, whiteKing.square, blackKing, threatsToBlackKing.length > 0, rune, barricades);
+        if (bestHaste) {
+          const score = bestHaste.value * ((bot.spellBias && bot.spellBias.haste) || 0.7);
+          if (score > 24) {
+            candidates.push({
+              score,
+              execute: () => engine.playHasteCard('black', slotIdx, bestHaste.pieceId),
+            });
+          }
+        }
+      }
+
+      if (cardId === 'wall') {
+        const bestWall = this.findBestWall(pieces, zones, blackKing, threatsToBlackKing, barricades);
+        if (bestWall) {
+          const score = bestWall.value * ((bot.spellBias && bot.spellBias.wall) || 0.65);
+          if (score > 22) {
+            candidates.push({
+              score,
+              execute: () => engine.playWallCard('black', slotIdx, bestWall.sq),
+            });
+          }
+        }
+      }
+
+      if (cardId === 'parry') {
+        const proactiveParry = this.findProactiveParry(pieces, zones, blackKing, threatsToBlackKing.length > 0, barricades, black.elixir);
+        if (proactiveParry) {
+          const score = proactiveParry.value * ((bot.spellBias && bot.spellBias.parry) || 0.65);
+          if (score > 26) {
+            candidates.push({
+              score,
+              execute: () => engine.playParryCard('black', slotIdx, proactiveParry.pieceId),
+            });
+          }
+        }
+      }
+
       if (cardId === 'promote') {
         const promoteTarget = this.findBestPromote(pieces, engine.elapsed);
         if (promoteTarget) {
-          const score = promoteTarget.value * bot.spellBias.promote;
+          const score = promoteTarget.value * ((bot.spellBias && bot.spellBias.promote) || 0.65);
           if (score > 22) {
             candidates.push({
               score,
@@ -271,7 +404,7 @@ export class BotAI {
       if (cardId === 'swap') {
         const bestSwap = this.findBestSwap(pieces, zones, blackKing, threatsToBlackKing.length > 0, barricades);
         if (bestSwap) {
-          const score = bestSwap.value * bot.spellBias.swap;
+          const score = bestSwap.value * ((bot.spellBias && bot.spellBias.swap) || 0.6);
           if (score > 24) {
             candidates.push({
               score,
@@ -302,7 +435,7 @@ export class BotAI {
     return false;
   }
 
-  pickTopDropSquares(pieceType, dropSquares, pieces, zones, whiteKingSq, blackKingSq, isOvertime, barricades = []) {
+  pickTopDropSquares(pieceType, dropSquares, pieces, zones, whiteKingSq, blackKingSq, isOvertime, barricades = [], isPair = false) {
     const scored = [];
     const whitePawnsNearCenter = pieces.filter(
       (p) => p.side === 'white' && p.type === 'P' && p.square.row >= 3
@@ -310,17 +443,26 @@ export class BotAI {
 
     for (let i = 0; i < dropSquares.length; i++) {
       const sq = dropSquares[i];
-      let baseScore = 20;
+      let baseScore = pieceType === 'Q' ? 28 : 20;
       baseScore += (7 - sq.row) * 3.5;
 
       const attacks = getPreviewAttackSquares(pieceType, 'black', sq, pieces, zones);
       if (attacks.some((a) => sqEq(a, whiteKingSq))) {
-        baseScore += 22;
+        baseScore += pieceType === 'Q' ? 28 : 22;
       }
       for (let j = 0; j < attacks.length; j++) {
         const occ = getPieceAt(attacks[j], pieces);
         if (occ && occ.side === 'white') {
           baseScore += PIECE_ELIXIR_VALUE[occ.type] * 4.5;
+        }
+      }
+
+      if (isPair) {
+        const pairSqs = getPawnPairSquares(sq, dropSquares);
+        if (pairSqs.length === 2) {
+          baseScore += 14;
+        } else {
+          baseScore -= 8;
         }
       }
 
@@ -338,7 +480,7 @@ export class BotAI {
       }
 
       if (this.isSquareAttackedBy(sq, 'white', pieces, zones, null, barricades)) {
-        baseScore -= PIECE_ELIXIR_VALUE[pieceType] * 7;
+        baseScore -= PIECE_ELIXIR_VALUE[pieceType] * (pieceType === 'Q' ? 9 : 7);
       }
 
       scored.push({ sq, baseScore });
@@ -346,6 +488,151 @@ export class BotAI {
 
     scored.sort((a, b) => b.baseScore - a.baseScore);
     return scored.slice(0, 3);
+  }
+
+  findBestCinder(pieces, whiteKing, blackKingSq, whiteKingHp, barricades = []) {
+    let best = null;
+    for (let row = 0; row < ROWS; row++) {
+      for (let col = 0; col <= COLS - 3; col++) {
+        let value = 0;
+        let hitUnits = 0;
+        let hitsKing = false;
+
+        for (let i = 0; i < pieces.length; i++) {
+          const p = pieces[i];
+          if (p.side !== 'white') continue;
+          if (p.square.row !== row || p.square.col < col || p.square.col > col + 2) continue;
+          if (p.parryRemaining > 0) {
+            value -= 30;
+            continue;
+          }
+          if (p.type === 'K') {
+            hitsKing = true;
+            value += 28;
+            if (whiteKingHp <= 2) value += 160;
+            else if (whiteKingHp <= 5) value += 18;
+          } else {
+            hitUnits++;
+            value += p.hasCrownShield ? PIECE_ELIXIR_VALUE[p.type] * 4 : PIECE_ELIXIR_VALUE[p.type] * 10;
+            if (Math.abs(p.square.row - blackKingSq.row) <= 2) {
+              value += 14;
+            }
+          }
+        }
+
+        for (let i = 0; i < barricades.length; i++) {
+          const b = barricades[i];
+          if (b.owner === 'white' && b.square.row === row && b.square.col >= col && b.square.col <= col + 2) {
+            value += 6;
+          }
+        }
+
+        if (hitUnits >= 2) value += 26;
+        if (hitsKing && hitUnits >= 1) value += 18;
+
+        const worthwhile = hitUnits >= 2 || hitsKing || value >= 46;
+        if (worthwhile && value > (best ? best.value : 26)) {
+          best = { col, row, value };
+        }
+      }
+    }
+    return best;
+  }
+
+  findBestHaste(pieces, zones, whiteKingSq, blackKing, kingInCheck, rune, barricades = []) {
+    let best = null;
+    for (let i = 0; i < pieces.length; i++) {
+      const p = pieces[i];
+      if (p.side !== 'black') continue;
+      const needsHaste = p.cooldown > 0.65 || p.state === 'deploying';
+      if (!needsHaste) continue;
+      if (p.state === 'moving' || p.state === 'swapping') continue;
+      if (isFrozenForSide(p.square, 'black', zones)) continue;
+
+      let value = 0;
+      if (p.type === 'K') {
+        if (kingInCheck) value = 68;
+      } else {
+        const virtualPiece = { ...p, state: 'idle', cooldown: 0 };
+        const targets = getLegalTargets(virtualPiece, pieces, zones, false, barricades);
+        let maxImpact = 0;
+        for (let j = 0; j < targets.length; j++) {
+          const t = targets[j];
+          if (t.isKingStrike) {
+            maxImpact = Math.max(maxImpact, 46 + PIECE_KING_STRIKE[p.type] * 8);
+          } else if (t.isCapture && !t.isBarricade) {
+            const victim = getPieceAt(t.square, pieces, p.id);
+            if (victim) {
+              maxImpact = Math.max(maxImpact, 24 + PIECE_ELIXIR_VALUE[victim.type] * 8);
+            }
+          } else if (rune && rune.status === 'active' && sqEq(t.square, rune.square)) {
+            maxImpact = Math.max(maxImpact, 42);
+          }
+        }
+        if (maxImpact > 0) {
+          value = maxImpact + PIECE_ELIXIR_VALUE[p.type] * 2;
+        }
+      }
+
+      if (value > (best ? best.value : 0)) {
+        best = { pieceId: p.id, value };
+      }
+    }
+    return best;
+  }
+
+  findBestWall(pieces, zones, blackKing, threatsToBlackKing, barricades = []) {
+    const isPlaceable = (sq) =>
+      !getPieceAt(sq, pieces) &&
+      !getBarricadeAt(sq, barricades) &&
+      !isFrozenForSide(sq, 'black', zones);
+
+    // 1. Block an incoming slider check ray on Black's King!
+    for (let i = 0; i < threatsToBlackKing.length; i++) {
+      const chk = threatsToBlackKing[i];
+      const attacker = pieces.find((p) => p.id === chk.pieceId);
+      if (!attacker || attacker.type === 'N' || attacker.type === 'P') continue;
+      const ray = getRayPath(attacker.square, blackKing.square);
+      for (let j = 0; j < ray.length - 1; j++) {
+        const blockSq = ray[j];
+        if (isPlaceable(blockSq)) {
+          return { sq: blockSq, value: 74 };
+        }
+      }
+    }
+
+    // 2. Drop a defensive Stone Barricade directly ahead of a deep White threat or King file
+    const deepWhite = pieces.filter(
+      (p) => p.side === 'white' && p.type !== 'K' && p.type !== 'N' && p.square.row >= 3 && p.square.row <= 6
+    );
+    for (let i = 0; i < deepWhite.length; i++) {
+      const wp = deepWhite[i];
+      const blockSq = { col: wp.square.col, row: wp.square.row + 1 };
+      if (blockSq.row < ROWS && isPlaceable(blockSq)) {
+        const val = wp.type === 'P' ? 38 : 30 + PIECE_ELIXIR_VALUE[wp.type] * 4;
+        if (val >= 36) {
+          return { sq: blockSq, value: val };
+        }
+      }
+    }
+
+    return null;
+  }
+
+  findProactiveParry(pieces, zones, blackKing, kingInCheck, barricades = [], blackElixir = 0) {
+    if (kingInCheck && blackKing.parryRemaining <= 0 && blackKing.state === 'idle') {
+      return { pieceId: blackKing.id, value: 52 };
+    }
+    if (blackElixir < 7.5) return null;
+    for (let i = 0; i < pieces.length; i++) {
+      const p = pieces[i];
+      if (p.side !== 'black' || p.type === 'K' || p.type === 'P') continue;
+      if (p.parryRemaining > 0 || p.state === 'moving' || p.state === 'swapping') continue;
+      if (PIECE_ELIXIR_VALUE[p.type] >= 4 && this.isSquareAttackedBy(p.square, 'white', pieces, zones, p.id, barricades)) {
+        return { pieceId: p.id, value: 36 + PIECE_ELIXIR_VALUE[p.type] * 4 };
+      }
+    }
+    return null;
   }
 
   findBestFreeze(pieces, whiteKingSq, blackKingSq) {
