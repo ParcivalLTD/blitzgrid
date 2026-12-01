@@ -1,9 +1,12 @@
-name: Mobile Builds (Android & iOS)
+name: Mobile Builds & Releases (Android & iOS)
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
+
+permissions:
+  contents: write
 
 jobs:
   android-apk:
@@ -31,11 +34,14 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug
 
+      - name: Stage APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk drop-chess-android.apk
+
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: drop-chess-android-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: drop-chess-android-apk
+          path: drop-chess-android.apk
 
   ios-build:
     name: Build iOS App (Unsigned)
@@ -58,8 +64,38 @@ jobs:
         run: |
           xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO build
 
+      - name: Package iOS App Zip
+        run: |
+          cd ios/App/build/Release-iphoneos
+          zip -r "$GITHUB_WORKSPACE/drop-chess-ios-unsigned.zip" App.app
+
       - name: Upload iOS Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: drop-chess-ios-unsigned
-          path: ios/App/build/Release-iphoneos/App.app
+          name: drop-chess-ios-zip
+          path: drop-chess-ios-unsigned.zip
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [android-apk, ios-build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create / Update Latest Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "Drop-Chess Latest Build (#${{ github.run_number }})"
+          body: |
+            Automated mobile builds from `${{ github.sha }}`:
+            - **Android (`drop-chess-android.apk`):** Download and install directly on Android (enable *Install unknown apps*).
+            - **iOS (`drop-chess-ios-unsigned.zip`):** Unsigned `.app` bundle (sign via Xcode or AltStore/Sideloadly to install on iPhone).
+          files: |
+            dist/drop-chess-android.apk
+            dist/drop-chess-ios-unsigned.zip
+          prerelease: false
+          make_latest: true
