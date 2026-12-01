@@ -1,7 +1,7 @@
 {
   "appId": "com.parcival.dropchess",
   "appName": "Drop-Chess",
-  "webDir": ".",
+  "webDir": "www",
   "backgroundColor": "#302e2b",
   "server": {
     "androidScheme": "https",
